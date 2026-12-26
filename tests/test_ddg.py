@@ -27,13 +27,13 @@ class FakeDDGS:
         return result
 
 
-def test_invalid_primary_redirect_paths_use_direct_backend(monkeypatch):
+def test_invalid_primary_redirect_paths_use_bounded_fallback(monkeypatch):
     FakeDDGS.calls = []
     FakeDDGS.scripts = {
-        "auto": [
+        "yahoo": [
             {"href": "/go/v1/redirect", "title": "redirect", "body": ""},
         ],
-        "yahoo": [
+        "auto": [
             {
                 "href": "https://docs.python.org/3.12/",
                 "title": "Python 3.12 docs",
@@ -45,7 +45,7 @@ def test_invalid_primary_redirect_paths_use_direct_backend(monkeypatch):
 
     results = DDGSearchAdapter().search("Python 3.12 docs", n_results=3)
 
-    assert FakeDDGS.calls == ["auto", "yahoo"]
+    assert FakeDDGS.calls == ["yahoo", "auto"]
     assert len(results) == 1
     assert results[0].url == "https://docs.python.org/3.12/"
 
@@ -53,28 +53,28 @@ def test_invalid_primary_redirect_paths_use_direct_backend(monkeypatch):
 def test_valid_primary_results_do_not_call_fallback(monkeypatch):
     FakeDDGS.calls = []
     FakeDDGS.scripts = {
-        "auto": [
+        "yahoo": [
             {
                 "href": "https://docs.python.org/3.12/",
                 "title": "Python 3.12 docs",
                 "body": "Official documentation",
             },
         ],
-        "yahoo": [],
+        "auto": [],
     }
     monkeypatch.setattr("lucidfetch.search.ddg.DDGS", FakeDDGS)
 
     results = DDGSearchAdapter().search("Python 3.12 docs", n_results=3)
 
-    assert FakeDDGS.calls == ["auto"]
+    assert FakeDDGS.calls == ["yahoo"]
     assert results[0].rank == 1
 
 
 def test_primary_failure_can_recover_through_direct_backend(monkeypatch):
     FakeDDGS.calls = []
     FakeDDGS.scripts = {
-        "auto": DDGSException("blocked"),
-        "yahoo": [
+        "yahoo": DDGSException("blocked"),
+        "auto": [
             {
                 "href": "https://docs.python.org/3.12/",
                 "title": "Python 3.12 docs",

@@ -22,25 +22,30 @@ _html_fetcher = HTMLFetcher()
 _pdf_fetcher = PDFFetcher()
 
 
-def fetch(url: str) -> str | None:
+def fetch(
+    url: str,
+    account: dict[str, str] | None = None,
+) -> str | None:
     """Fetch a URL and return extracted plain text.
 
     Routes to PDFFetcher for direct .pdf URLs, HTMLFetcher for everything else.
 
     Args:
         url: The page URL to fetch.
+        account: Optional credentials scoped to an approved test-site host.
 
     Returns:
         Extracted text, or None if the page could not be fetched.
     """
     if url.lower().split("?")[0].endswith(".pdf"):
-        return _pdf_fetcher.fetch(url)
-    return _html_fetcher.fetch(url)
+        return _pdf_fetcher.fetch(url, account=account)
+    return _html_fetcher.fetch(url, account=account)
 
 
 def fetch_all(
     urls: list[str],
     max_workers: int = DEFAULT_FETCH_WORKERS,
+    account: dict[str, str] | None = None,
 ) -> dict[str, str | None]:
     """Fetch multiple URLs concurrently and return extracted text per URL.
 
@@ -53,6 +58,7 @@ def fetch_all(
     Args:
         urls: URLs to fetch. Duplicates are fetched once.
         max_workers: Thread pool size.
+        account: Optional credentials scoped to an approved test-site host.
 
     Returns:
         Dict mapping each input URL to its extracted text, or None if the
@@ -67,7 +73,7 @@ def fetch_all(
         # fetch() already returns None on known failures; this guard catches
         # anything unexpected so one bad URL never kills the whole batch.
         try:
-            return fetch(url)
+            return fetch(url, account=account)
         except Exception:
             logger.warning("fetch_all: unexpected error fetching %s",
                            url, exc_info=True)

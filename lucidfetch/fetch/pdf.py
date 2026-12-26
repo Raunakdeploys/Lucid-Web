@@ -21,8 +21,9 @@ import logging
 import re
 
 from lucidfetch.config import FETCH_TIMEOUT_SECS
+from lucidfetch.fetch.account import safe_account_get
 from lucidfetch.fetch.base import BROWSER_HEADERS, AbstractFetcher
-from lucidfetch.security import safe_http_get, validate_public_http_url
+from lucidfetch.security import validate_public_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +178,11 @@ class PDFFetcher(AbstractFetcher):
         self._timeout = timeout
         self._max_pages = max_pages
 
-    def fetch(self, url: str) -> str | None:
+    def fetch(
+        self,
+        url: str,
+        account: dict[str, str] | None = None,
+    ) -> str | None:
         """Download a PDF and return its text content plus any tables.
 
         Per page: extract text; if it fails the legibility gate (columnar
@@ -190,6 +195,7 @@ class PDFFetcher(AbstractFetcher):
 
         Args:
             url: Direct URL to a PDF file.
+            account: Optional credentials scoped to an approved test-site host.
 
         Returns:
             Extracted text (with tables appended) joined across pages, or
@@ -210,8 +216,9 @@ class PDFFetcher(AbstractFetcher):
             return None
 
         try:
-            resp, _ = safe_http_get(
+            resp, _ = safe_account_get(
                 url,
+                account,
                 timeout=self._timeout,
                 headers=BROWSER_HEADERS,
             )
@@ -220,7 +227,12 @@ class PDFFetcher(AbstractFetcher):
             return None
 
         try:
-            with pdfplumber.open(io.BytesIO(resp.content)) as pdf:
+            pdf_data = resp.content
+        finally:
+            resp.close()
+
+        try:
+            with pdfplumber.open(io.BytesIO(pdf_data)) as pdf:
                 pages = pdf.pages
                 if self._max_pages is not None:
                     pages = pages[: self._max_pages]

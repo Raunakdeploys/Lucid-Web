@@ -5,30 +5,39 @@ from __future__ import annotations
 import json
 import logging
 import re
+import secrets
 import threading
+import time
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
 
 from lucidfetch.contracts import (
-    CONTRACT,
     FIND_MAX_BYTES,
     INSPECT_MAX_BYTES,
     OPEN_MAX_BYTES,
     ContractError,
     bounded_json_bytes,
+    optional_account,
     require_contract,
     require_string,
 )
+from lucidfetch.passages import select_passage
+from lucidfetch.rank.bm25 import BM25Ranker
+from lucidfetch.search.base import SearchResult
+from lucidfetch.search.source import SourceSearchAdapter
 from lucidfetch.security import validate_public_http_url
 from lucidfetch.slices import (
     build_slices,
     extract_temporal_hint,
     has_injection_warning,
+    make_slice_id,
+    token_count,
 )
 
 logger = logging.getLogger(__name__)
@@ -62,28 +71,56 @@ def _role_score(url: str, text: str, role: str | None) -> float:
         return 0.0
     host = (urlsplit(url).hostname or "").lower()
     lowered = text.lower()
-    role = role.lower()
-    if role == "finance":
-        terms = ("financial", "revenue", "earnings", "cost", "budget", "sec ",
-                 "balance sheet", "accounting")
-        domains = ("sec.gov", "investor.", "finance.")
-    elif role == "security":
-        terms = ("vulnerability", "cve", "security", "patch", "deadline",
-                 "advisory", "exploit", "authentication")
-        domains = ("nist.gov", "cve.org", "cloudflare.com", "github.com")
-    elif role == "engineering":
-        terms = ("documentation", "implementation", "api", "benchmarks",
-                 "performance", "specification", "source")
-        domains = ("developer.", "docs.", "github.com", "mozilla.org")
-    else:
-        return 0.0
-    score = sum(1 for term in terms if term in lowered)
-    score += 3 if any(host == domain or host.endswith("." + domain)
-                      for domain in domains) else 0
-    return float(score)
+    role_tokens = set(re.findall(r"[a-z0-9]+", role.lower()))
+    stop_words = {"a", "an", "and", "for", "in", "of", "the", "to", "with"}
+    terms = role_tokens - stop_words
+    domains: tuple[str, ...] = ()
+    profiles = (
+        (
+            {"finance", "financial", "accounting", "investor"},
+            (
+                "financial", "revenue", "earnings", "cost", "budget",
+                "balance sheet", "accounting",
+            ),
+            ("sec.gov", "investor.", "finance."),
+        ),
+        (
+            {"security", "secure", "cybersecurity"},
+            (
+                "vulnerability", "cve", "security", "patch", "deadline",
+                "advisory", "exploit", "authentication",
+            ),
+            ("nist.gov", "cve.org", "cloudflare.com", "github.com"),
+        ),
+        (
+            {"engineering", "engineer", "developer", "technical"},
+            (
+                "documentation", "implementation", "api", "benchmarks",
+                "performance", "specification", "source",
+            ),
+            ("developer.", "docs.", "github.com", "mozilla.org"),
+        ),
+    )
+    for triggers, profile_terms, profile_domains in profiles:
+        if role_tokens & triggers:
+            terms.update(profile_terms)
+            domains = profile_domains
+            break
+    term_matches = sum(term in lowered for term in terms)
+    domain_match = any(
+        host.startswith(domain)
+        if domain.endswith(".")
+        else host == domain or host.endswith("." + domain)
+        for domain in domains
+    )
+    return float(min(term_matches, 3) + (3 if domain_match else 0))
 
 
-def _temporal_warnings(text: str) -> list[str]:
+def _warning(code: str, detail: str) -> dict[str, str]:
+    return {"code": code, "detail": detail[:300]}
+
+
+def _temporal_warnings(text: str) -> list[dict[str, str]]:
     lowered = text.lower()
     if any(marker in lowered for marker in (
         "superseded",
@@ -94,8 +131,42 @@ def _temporal_warnings(text: str) -> list[str]:
         "was suspended",
         "outdated",
     )):
-        return ["outdated"]
+        return [_warning(
+            "outdated",
+            "The source indicates that this information may no longer be current.",
+        )]
     return []
+
+
+def _role_search_query(query: str, role: str | None) -> str | None:
+    if not role:
+        return None
+    role_tokens = set(re.findall(r"[a-z0-9]+", role.lower()))
+    profiles = (
+        (
+            {"finance", "financial", "accounting", "investor", "cfo"},
+            ("pricing", "billing", "cost", "free tier", "minimum charge"),
+        ),
+        (
+            {"security", "secure", "cybersecurity", "ciso", "risk"},
+            ("security", "isolation", "encryption", "patches", "compliance"),
+        ),
+        (
+            {"engineering", "engineer", "developer", "technical", "devops"},
+            ("documentation", "limits", "memory", "CPU", "performance"),
+        ),
+    )
+    additions: tuple[str, ...] = ()
+    for triggers, terms in profiles:
+        if role_tokens & triggers:
+            additions = terms
+            break
+    if not additions:
+        additions = tuple(
+            token for token in re.findall(r"[a-z0-9]+", role.lower())
+            if len(token) > 2
+        )
+    return " ".join(dict.fromkeys((query, *additions)))
 
 
 def _why(chunk_text: str, role: str | None, query: str) -> str:
@@ -131,7 +202,10 @@ def _rank_slices(slices: list[Any], query: str) -> list[Any]:
     for index, item in enumerate(slices):
         title_words = set(re.findall(r"[a-z0-9]+", item.title.lower()))
         content_words = Counter(
-            re.findall(r"[a-z0-9]+", item.content.lower())
+            re.findall(
+                r"[a-z0-9]+",
+                select_passage(query, item.title, item.kind, item.content).lower(),
+            )
         )
         score = sum(
             min(content_words[term], 3) + (2 if term in title_words else 0)
@@ -153,11 +227,13 @@ class LucidHTTPServer(ThreadingHTTPServer):
         address: tuple[str, int],
         pipeline: Any,
         *,
-        normal_timeout: int = 20,
+        find_timeout: float = 12,
+        normal_timeout: int = 16,
         large_timeout: int = 60,
     ) -> None:
         super().__init__(address, LucidHTTPHandler)
         self.pipeline = pipeline
+        self.find_timeout = find_timeout
         self.normal_timeout = normal_timeout
         self.large_timeout = large_timeout
         self._slice_lock = threading.Lock()
@@ -170,11 +246,16 @@ class LucidHTTPServer(ThreadingHTTPServer):
 
     def run_upstream(self, callback: Callable[[], Any], timeout: int) -> Any:
         """Run bounded upstream work and enforce an endpoint deadline."""
-        if not self._upstream_slots.acquire(blocking=False):
-            raise ContractError("blocked", "Server is at capacity")
-        future = self._upstream_pool.submit(callback)
+        deadline = time.monotonic() + timeout
+        if not self._upstream_slots.acquire(timeout=timeout):
+            raise FutureTimeoutError()
+        try:
+            future = self._upstream_pool.submit(callback)
+        except Exception:
+            self._upstream_slots.release()
+            raise
         future.add_done_callback(lambda _: self._upstream_slots.release())
-        return future.result(timeout=timeout)
+        return future.result(timeout=max(0, deadline - time.monotonic()))
 
     def server_close(self) -> None:
         self._upstream_pool.shutdown(wait=False, cancel_futures=True)
@@ -228,7 +309,11 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         self.wfile.write(encoded)
 
     def _error(self, status: int, code: str, message: str, limit: int) -> None:
-        self._send_json(status, {"error": code, "message": message}, limit)
+        self._send_json(
+            status,
+            {"error": {"code": code, "message": message[:300]}},
+            limit,
+        )
 
     def _read_payload(self, limit: int) -> dict[str, Any]:
         length_text = self.headers.get("Content-Length")
@@ -274,31 +359,128 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         require_contract(payload)
         query = require_string(payload, "query")
         role = require_string(payload, "role", required=False)
-        freshness = require_string(payload, "freshness", required=False)
-        require_string(payload, "source", required=False)
-        require_string(payload, "account", required=False)
+        account = optional_account(payload)
+        freshness_days = self._freshness_days(payload.get("freshness"))
+        source_url = self._source_search_url(payload.get("source"))
+        partial_response: dict[str, Any] | None = None
+        partial_lock = threading.Lock()
 
-        if freshness not in (None, "realtime", "recent", "stable"):
-            raise ContractError("unsupported", "Unsupported freshness value")
+        def remember_candidates(results: list[SearchResult]) -> None:
+            nonlocal partial_response
+            candidate_response = self._rank_search_results(
+                results, query, role, freshness_days
+            )
+            with partial_lock:
+                partial_response = candidate_response
 
-        response = self.server.run_upstream(
-            lambda: self._rank_find_results(query, role, freshness),
-            timeout=self.server.normal_timeout,
-        )
+        try:
+            response = self.server.run_upstream(
+                lambda: self._rank_find_results(
+                    query,
+                    role,
+                    freshness_days,
+                    source_url,
+                    account,
+                    remember_candidates,
+                ),
+                timeout=self.server.find_timeout,
+            )
+        except (FutureTimeoutError, TimeoutError):
+            with partial_lock:
+                response = partial_response
+            if response is None:
+                raise
+            logger.info("Returning search candidates after /find ranking deadline")
         self._send_json(200, response, FIND_MAX_BYTES)
+
+    @staticmethod
+    def _freshness_days(value: Any) -> int | None:
+        if value is None:
+            return None
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"max_age_days"}
+            or isinstance(value["max_age_days"], bool)
+            or not isinstance(value["max_age_days"], int)
+            or value["max_age_days"] <= 0
+        ):
+            raise ContractError(
+                "unsupported",
+                "freshness must be null or contain a positive max_age_days",
+            )
+        return value["max_age_days"]
+
+    @staticmethod
+    def _source_search_url(value: Any) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, dict) or set(value) != {"search_url"}:
+            raise ContractError(
+                "unsupported", "source must contain a search_url"
+            )
+        search_url = value["search_url"]
+        if not isinstance(search_url, str) or not search_url.strip():
+            raise ContractError(
+                "unsupported", "source.search_url must be a non-empty string"
+            )
+        if len(search_url) > 2_048:
+            raise ContractError(
+                "unsupported", "source.search_url exceeds maximum length"
+            )
+        return search_url.strip()
 
     def _rank_find_results(
         self,
         query: str,
         role: str | None,
-        freshness: str | None,
+        freshness_days: int | None,
+        source_url: str | None,
+        account: dict[str, str] | None,
+        on_search_results: Callable[[list[SearchResult]], None],
     ) -> dict[str, Any]:
-        result = self.server.pipeline.search_chunks(
-            query=query,
-            n_results=10,
-            use_cache=True,
-            freshness=freshness,
+        freshness_hint = (
+            "realtime" if freshness_days is not None and freshness_days <= 1
+            else "recent" if freshness_days is not None and freshness_days <= 30
+            else "stable" if freshness_days is not None
+            else None
         )
+        search_adapter = None
+        if source_url is not None:
+            try:
+                search_adapter = SourceSearchAdapter(
+                    source_url,
+                    account=account,
+                )
+            except ValueError as exc:
+                raise ContractError("blocked", str(exc)) from exc
+
+        # Cached pages cannot satisfy an explicit source or age constraint.
+        use_cache = (
+            freshness_days is None
+            and source_url is None
+            and account is None
+        )
+        search_query = _role_search_query(query, role)
+        fast_rankers = (BM25Ranker(top_k=100),)
+        try:
+            search_options: dict[str, Any] = {
+                "query": query,
+                "n_results": 10,
+                "use_cache": use_cache,
+                "freshness": freshness_hint,
+                "search_query": search_query,
+                "rankers": fast_rankers,
+                "on_search_results": on_search_results,
+            }
+            if search_adapter is not None:
+                search_options["search_adapter"] = search_adapter
+            if account is not None:
+                search_options["account"] = account
+            result = self.server.pipeline.search_chunks(**search_options)
+        except Exception:
+            if search_adapter is not None:
+                raise ContractError("blocked", "Source search failed") from None
+            raise
 
         best_by_url: dict[str, tuple[float, Any]] = {}
         chunk_count = max(1, len(result.chunks))
@@ -317,7 +499,7 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
 
             relevance = (chunk_count - rank) / chunk_count
             authority = _authority(url)
-            role_match = min(_role_score(url, chunk.text, role), 3.0) / 3.0
+            role_match = min(_role_score(url, chunk.text, role), 6.0) / 6.0
             score = 0.80 * relevance + 0.15 * authority + 0.05 * role_match
             best_by_url[url] = (score, chunk)
 
@@ -326,6 +508,17 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
             key=lambda candidate: candidate[0],
             reverse=True,
         )
+        if freshness_days is not None:
+            cutoff = (
+                datetime.now(timezone.utc).date()
+                - timedelta(days=freshness_days)
+            ).isoformat()
+            fresh_candidates = []
+            for candidate in candidates:
+                date = _date_hint(candidate[1].text)
+                if date is None or date >= cutoff:
+                    fresh_candidates.append(candidate)
+            candidates = fresh_candidates
         results: list[dict[str, Any]] = []
         for _, chunk in candidates[:10]:
             url = chunk.url
@@ -336,13 +529,88 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 "trust": round(_authority(url), 2),
                 "why": _why(chunk.text, role, query),
             })
-        return {"contract": CONTRACT, "results": results}
+        return {"results": results}
+
+    def _rank_search_results(
+        self,
+        search_results: list[SearchResult],
+        query: str,
+        role: str | None,
+        freshness_days: int | None,
+    ) -> dict[str, Any]:
+        terms = {
+            term for term in re.findall(r"[a-z0-9]+", query.lower())
+            if len(term) > 2
+        }
+        count = max(1, len(search_results))
+        best_by_url: dict[str, tuple[float, SearchResult]] = {}
+        for index, result in enumerate(search_results):
+            url = result.url
+            if (
+                len(url) > 2_048
+                or not url.startswith(("http://", "https://"))
+                or url in best_by_url
+            ):
+                continue
+            try:
+                validate_public_http_url(url)
+            except ValueError:
+                continue
+
+            text = f"{result.title} {result.snippet}".strip()
+            words = set(re.findall(r"[a-z0-9]+", text.lower()))
+            lexical = len(terms & words) / max(1, len(terms))
+            relevance = (count - index) / count
+            authority = _authority(url)
+            role_match = min(_role_score(url, text, role), 6.0) / 6.0
+            phrase_match = 0.05 if query.lower() in text.lower() else 0.0
+            score = (
+                0.60 * relevance
+                + 0.22 * lexical
+                + 0.13 * authority
+                + 0.05 * role_match
+                + phrase_match
+            )
+            best_by_url[url] = (score, result)
+
+        candidates = sorted(
+            best_by_url.values(),
+            key=lambda candidate: candidate[0],
+            reverse=True,
+        )
+        cutoff = None
+        if freshness_days is not None:
+            cutoff = (
+                datetime.now(timezone.utc).date()
+                - timedelta(days=freshness_days)
+            ).isoformat()
+        results: list[dict[str, Any]] = []
+        for _, candidate in candidates:
+            text = f"{candidate.title} {candidate.snippet}".strip()
+            date = _date_hint(text)
+            if cutoff is not None and date is not None and date < cutoff:
+                continue
+            results.append({
+                "url": candidate.url,
+                "title": (
+                    candidate.title
+                    or urlsplit(candidate.url).hostname
+                    or candidate.url
+                )[:500],
+                "date": date,
+                "trust": round(_authority(candidate.url), 2),
+                "why": _why(text, role, query),
+            })
+            if len(results) == 10:
+                break
+        return {"results": results}
 
     def _handle_inspect(self) -> None:
         payload = self._read_payload(INSPECT_MAX_BYTES)
         require_contract(payload)
         url = require_string(payload, "url")
         query = require_string(payload, "query")
+        account = optional_account(payload)
         try:
             path = urlsplit(url).path.lower()
         except ValueError as exc:
@@ -353,7 +621,7 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
             else self.server.normal_timeout
         )
         response, slices = self.server.run_upstream(
-            lambda: self._inspect_url(url, query),
+            lambda: self._inspect_url(url, query, account),
             timeout=timeout,
         )
         if slices is not None:
@@ -364,29 +632,66 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         self,
         url: str,
         query: str,
+        account: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], list[Any] | None]:
         try:
             validate_public_http_url(url)
         except ValueError as exc:
             raise ContractError("blocked", str(exc)) from exc
-        text = self.server.pipeline.fetch_page(url, use_cache=True)
+        if account is None:
+            text = self.server.pipeline.fetch_page(url, use_cache=True)
+        else:
+            text = self.server.pipeline.fetch_page(
+                url,
+                use_cache=True,
+                account=account,
+            )
         if not text:
             lowered = url.lower()
-            warnings = ["not_found"]
+            warnings = [_warning(
+                "not_found",
+                "The requested page returned no extractable text.",
+            )]
             if "login" in lowered or "signin" in lowered:
-                warnings.append("login_required")
+                warnings.append(_warning(
+                    "login_required",
+                    "The URL appears to point to a login page.",
+                ))
             return (
-                {"contract": CONTRACT, "outline": [], "warnings": warnings},
+                {"outline": [], "warnings": warnings},
                 None,
             )
 
         slices = build_slices(url, text)
+        injection_detected = has_injection_warning(slices)
         slices = _rank_slices(slices, query)[:200]
-        warnings: list[str] = []
-        if has_injection_warning(slices):
-            warnings.append("injection")
+        account_scope = secrets.token_hex(8) if account is not None else ""
+        for index, item in enumerate(slices, start=1):
+            item.content = select_passage(
+                query,
+                item.title,
+                item.kind,
+                item.content,
+            )
+            item.tokens = token_count(item.content)
+            item.slice_id = make_slice_id(
+                url,
+                item.kind,
+                f"{item.title}|{query}|{account_scope}",
+                index,
+            )
+
+        warnings: list[dict[str, str]] = []
+        if injection_detected:
+            warnings.append(_warning(
+                "injection",
+                "Potential prompt-injection content was detected in the source.",
+            ))
         if "login" in text.lower() and "password" in text.lower():
-            warnings.append("login_required")
+            warnings.append(_warning(
+                "login_required",
+                "The page appears to request authentication.",
+            ))
         warnings.extend(
             warning
             for warning in _temporal_warnings(text)
@@ -395,7 +700,6 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
 
         outline = [item.outline() for item in slices]
         response = {
-            "contract": CONTRACT,
             "outline": outline,
             "warnings": warnings,
         }
@@ -415,6 +719,7 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         require_contract(payload)
         url = require_string(payload, "url")
         slice_id = require_string(payload, "slice_id")
+        optional_account(payload)
 
         item = self.server.get_slice(slice_id)
         if item is None or item["url"] != url:
@@ -426,21 +731,26 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 "utf-8",
                 errors="ignore",
             )
-            warnings = ["partial"]
+            warnings = [_warning(
+                "partial",
+                "The slice was truncated to fit the response-size limit.",
+            )]
         else:
             warnings = []
 
         from lucidfetch.security import is_prompt_injection
 
         if is_prompt_injection(content):
-            warnings.append("injection")
+            warnings.append(_warning(
+                "injection",
+                "Potential prompt-injection content was detected in this slice.",
+            ))
         warnings.extend(
             warning
             for warning in _temporal_warnings(content)
             if warning not in warnings
         )
         return_payload = {
-            "contract": CONTRACT,
             "slice_id": slice_id,
             "kind": item["kind"],
             "content": content,

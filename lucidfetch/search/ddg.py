@@ -10,7 +10,11 @@ it can rate-limit under heavy load - use Brave/Serper for high-volume prod.
 from ddgs import DDGS
 from ddgs.exceptions import DDGSException
 
-from lucidfetch.config import DDG_DIRECT_FALLBACK_BACKEND, DDG_PRIMARY_BACKEND
+from lucidfetch.config import (
+    DDG_FALLBACK_BACKEND,
+    DDG_PRIMARY_BACKEND,
+    DDG_SEARCH_TIMEOUT_SECS,
+)
 from lucidfetch.search.base import AbstractSearchAdapter, SearchResult
 
 
@@ -40,9 +44,9 @@ class DDGSearchAdapter(AbstractSearchAdapter):
         self,
         region: str = "wt-wt",
         safesearch: str = "moderate",
-        timeout: int = 10,
+        timeout: int = DDG_SEARCH_TIMEOUT_SECS,
         backend: str = DDG_PRIMARY_BACKEND,
-        fallback_backend: str = DDG_DIRECT_FALLBACK_BACKEND,
+        fallback_backend: str = DDG_FALLBACK_BACKEND,
     ) -> None:
         self._region = region
         self._safesearch = safesearch

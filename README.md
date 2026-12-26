@@ -98,7 +98,7 @@ The service implements the `agent-search/1` contract:
 Example:
 
 ```json
-{"contract":"agent-search/1","query":"Cloudflare Workers security deadline","role":"security","freshness":"recent"}
+{"contract":"agent-search/1","query":"Cloudflare Workers security deadline","role":"security","freshness":{"max_age_days":30}}
 ```
 
 For JavaScript-rendered pages, PDFs, and HTML-table recovery, install the

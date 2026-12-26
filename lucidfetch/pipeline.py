@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from lucidfetch.cache import AbstractCache
@@ -106,7 +106,12 @@ class Pipeline:
         self._n_results = n_results
         self._max_workers = max_workers
 
-    def fetch_page(self, url: str, use_cache: bool = True) -> str | None:
+    def fetch_page(
+        self,
+        url: str,
+        use_cache: bool = True,
+        account: dict[str, str] | None = None,
+    ) -> str | None:
         """Return one page's FULL extracted text, cache-first.
 
         The pages cache stores complete extracted text (chunks are the
@@ -117,17 +122,20 @@ class Pipeline:
         Args:
             url: The page URL.
             use_cache: When False, always refetch (still stores).
+            account: Optional credentials. Authenticated content never uses
+                shared page or query caches.
 
         Returns:
             Extracted text, or None when the fetch/extraction failed.
         """
-        if use_cache and self._cache is not None:
+        cache_allowed = use_cache and account is None
+        if cache_allowed and self._cache is not None:
             text = self._cache.get_page(url)
             if text is not None:
                 self.bump_stats(lucid_fetch_url_cache_hits=1)
                 return text
-        text = fetch(url)
-        if text and self._cache is not None:
+        text = fetch(url, account=account) if account is not None else fetch(url)
+        if text and self._cache is not None and account is None:
             self._cache.set_page(url, text)
         self.bump_stats(lucid_fetch_url_fetches=1)
         return text
@@ -154,9 +162,18 @@ class Pipeline:
         if bump is not None:
             bump(**deltas)
 
-    def search_chunks(self, query: str, n_results: int | None = None,
-                      use_cache: bool = True,
-                      freshness: str | None = None) -> SearchChunksResult:
+    def search_chunks(
+        self,
+        query: str,
+        n_results: int | None = None,
+        use_cache: bool = True,
+        freshness: str | None = None,
+        search_adapter: AbstractSearchAdapter | None = None,
+        search_query: str | None = None,
+        rankers: Sequence[AbstractRanker] | None = None,
+        on_search_results: Callable[[list[SearchResult]], None] | None = None,
+        account: dict[str, str] | None = None,
+    ) -> SearchChunksResult:
         """Run search -> fetch (concurrent, cached) -> chunk -> rank.
 
         Args:
@@ -168,6 +185,17 @@ class Pipeline:
                 controlling cache TTL. When None, the library classifier
                 decides. A caller hint is authoritative - in tool mode the
                 calling model has context the classifier lacks.
+            search_adapter: Optional per-call provider, used when a request
+                supplies a dedicated search endpoint.
+            search_query: Optional query variant for candidate discovery;
+                ranking and result provenance continue to use `query`.
+            rankers: Optional per-call ranking stages. Custom stages bypass
+                query-result caching so their output cannot pollute the
+                pipeline's default ranking cache.
+            on_search_results: Called as soon as candidate search completes,
+                before page fetching and ranking.
+            account: Optional credentials for approved benchmark test sites.
+                Authenticated requests bypass shared query and page caches.
 
         Returns:
             A SearchChunksResult with ranked chunks and run metadata.
@@ -179,13 +207,19 @@ class Pipeline:
         """
         start = time.perf_counter()
         n = n_results if n_results is not None else self._n_results
+        if search_adapter is None:
+            search_adapter = self._search
+        active_rankers = self._rankers if rankers is None else rankers
+        use_query_cache = (
+            rankers is None and search_query is None and account is None
+        )
 
         if freshness is None and self._cache is not None:
             from lucidfetch.volatility import classify_freshness
             freshness = classify_freshness(query)
 
-        if self._cache is not None and use_cache:
-            match = self._cache.lookup(query, self._search.provider_name, n,
+        if self._cache is not None and use_cache and use_query_cache:
+            match = self._cache.lookup(query, search_adapter.provider_name, n,
                                        freshness=freshness)
             if match is not None:
                 self.bump_stats(searches_total=1,
@@ -201,7 +235,9 @@ class Pipeline:
                     freshness=match.freshness or freshness,
                 )
 
-        results = self._search.search(query, n_results=n)
+        results = search_adapter.search(search_query or query, n_results=n)
+        if on_search_results is not None:
+            on_search_results(results)
         by_url = {r.url: r for r in results}
 
         # A forced refresh must bypass page text too, or a new search can
@@ -211,7 +247,7 @@ class Pipeline:
         for url in by_url:
             text = (
                 self._cache.get_page(url)
-                if self._cache is not None and use_cache
+                if self._cache is not None and use_cache and account is None
                 else None
             )
             if text is not None:
@@ -220,14 +256,21 @@ class Pipeline:
                 to_fetch.append(url)
         cached_pages = len(pages)
 
-        fetched = fetch_all(to_fetch, max_workers=self._max_workers)
+        if account is None:
+            fetched = fetch_all(to_fetch, max_workers=self._max_workers)
+        else:
+            fetched = fetch_all(
+                to_fetch,
+                max_workers=self._max_workers,
+                account=account,
+            )
         failed_urls: list[str] = []
         for url, text in fetched.items():
             if text is None:
                 failed_urls.append(url)
                 continue
             pages[url] = text
-            if self._cache is not None:
+            if self._cache is not None and account is None:
                 self._cache.set_page(url, text)
 
         all_chunks: list[Chunk] = []
@@ -236,11 +279,11 @@ class Pipeline:
             all_chunks.extend(chunk_text(text, url=url, title=r.title))
 
         chunks = all_chunks
-        for ranker in self._rankers:
+        for ranker in active_rankers:
             chunks = ranker.rank(query, chunks)
 
-        if self._cache is not None:
-            self._cache.store(query, self._search.provider_name, n, chunks,
+        if self._cache is not None and use_query_cache:
+            self._cache.store(query, search_adapter.provider_name, n, chunks,
                               freshness=freshness)
         self.bump_stats(searches_total=1, fresh_searches=1,
                         pages_fetched=len(to_fetch),

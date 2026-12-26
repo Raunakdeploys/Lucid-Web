@@ -9,14 +9,16 @@ LUCID preserves the existing LucidFetch pipeline and adds a local
 Client
   -> /find
      -> contract validation
-     -> existing search providers
+     -> existing search providers or the supplied benchmark search endpoint
+     -> report candidates before page fetch/ranking
+     -> fetch through the existing pipeline and use request-local BM25 ranking
      -> relevance-first ranking with small authority/role adjustments
-     -> bounded ranked results
+     -> bounded ranked results, or already-received candidates at the deadline
 
   -> /inspect
      -> deadline-bounded SSRF-safe fetch
      -> structured page extraction
-     -> query-ranked section/table/chart slices
+     -> query-ranked section/table/chart slices with extractive passages
      -> injection and temporal warnings
 
   -> /open
@@ -27,6 +29,24 @@ Client
 
 The server binds to `127.0.0.1:8787` by default and implements no redirects.
 HTTP responses are bounded by the contract limits.
+The optional `/find` `source.search_url` is treated as an untrusted public
+search endpoint. LUCID adds the query as `q`, validates the endpoint and
+redirects, keeps same-host result links, and uses the existing fetch/ranking
+pipeline. It supports HTML, JSON, RSS, and Atom results, placeholder or common
+query-parameter URLs, and bounded same-host pagination. Per-call results do
+not reuse cached search results. Upstream work
+waits for a bounded worker slot within the endpoint deadline instead of
+rejecting bursts immediately.
+The HTTP `/find` route uses BM25 instead of loading optional semantic models
+in the request path. It records search candidates before fetching pages, so
+an internal deadline can return candidates already received from the provider.
+This does not avoid a timeout in a provider that has not returned results.
+`/inspect` selects verbatim query-relevant sentences and table rows; it does
+not summarize or rewrite source claims.
+Optional benchmark accounts are strictly validated and host-scoped to HTTPS
+`*.sites.hack.produck.dev` pages. Account-backed requests bypass shared page and
+query caches, receive inspection-specific slice IDs, and do not attach
+credentials to other hosts.
 Source dates remain unknown unless explicitly labeled in evidence; crawl
 and effective dates are not substituted. Trust values use a transparent
 domain heuristic and are not calibrated probabilities.
@@ -48,10 +68,12 @@ All fetched webpage text is untrusted. The security module:
 LucidFetch provides an MCP stdio server compatible with MCP SDK 1.x. MCP 2.x
 is intentionally excluded until the server's FastMCP API is migrated.
 
-DDGS auto results are filtered to absolute HTTP(S) page URLs. If auto mode
-only returns backend redirect paths or fails, the adapter retries the Yahoo
-backend, which returns canonical links in the tested environment. This
-preserves SSRF validation rather than fetching search-engine redirect URLs.
+The DDG adapter now prefers the direct Yahoo backend and filters results to
+absolute HTTP(S) page URLs. Its aggregate `auto` backend is a bounded fallback
+because it can wait on several providers. In a local live check, `auto`
+exceeded `/find`'s 12-second deadline while direct Yahoo returned seven results
+in 1.14 seconds. The default backend timeout is four seconds, keeping fallback
+work within the endpoint budget.
 
 Agent-facing tools are `lucid_search`, `lucid_fetch_url`,
 `lucid_save_finding`, `status`, and `lucid_savings_report`.
@@ -151,6 +173,7 @@ lucidfetch/
 ├── server.py            # local HTTP server entry point
 ├── security.py          # SSRF and prompt-injection security
 ├── slices.py            # section/table/chart slice extraction
+├── passages.py          # query-focused extractive sentence/row selection
 ├── pipeline.py          # Pipeline orchestrator: search_chunks() + run()
 ├── tool.py              # LUCID_SEARCH_TOOL schema + handle_lucid_search handler
 ├── cache.py             # AbstractCache + CacheMatch + SqliteCache (exact match)
@@ -174,6 +197,7 @@ lucidfetch/
 │
 ├── fetch/
 │   ├── __init__.py      # fetch() router + fetch_all() thread-pool fetching
+│   ├── account.py       # host-scoped benchmark credentials and login forms
 │   ├── html.py          # trafilatura wrapper + fallback chain
 │   └── pdf.py           # pdfplumber wrapper for datasheet PDFs
 │

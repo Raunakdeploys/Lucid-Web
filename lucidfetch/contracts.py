@@ -21,6 +21,7 @@ ALLOWED_WARNING_CODES = {
 
 ALLOWED_ERROR_CODES = {"unsupported", "blocked", "not_found", "internal"}
 ALLOWED_SLICE_KINDS = {"section", "table", "chart"}
+ACCOUNT_FIELDS = {"username", "password", "login_url", "cookie"}
 
 
 class ContractError(ValueError):
@@ -60,6 +61,35 @@ def require_string(
     if len(value) > max_length:
         raise ContractError("unsupported", f"{field} exceeds maximum length")
     return value or None
+
+
+def optional_account(payload: dict[str, Any]) -> dict[str, str] | None:
+    """Validate benchmark credentials without logging or coercing them."""
+    if "account" not in payload:
+        return None
+    value = payload["account"]
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) != ACCOUNT_FIELDS:
+        raise ContractError(
+            "unsupported",
+            "account must contain username, password, login_url, and cookie",
+        )
+    limits = {
+        "username": 4_096,
+        "password": 4_096,
+        "login_url": 2_048,
+        "cookie": 8_192,
+    }
+    if any(
+        not isinstance(value[field], str) or len(value[field]) > limits[field]
+        for field in ACCOUNT_FIELDS
+    ):
+        raise ContractError(
+            "unsupported",
+            "account fields must be strings within their size limits",
+        )
+    return {field: value[field] for field in ACCOUNT_FIELDS}
 
 
 def bounded_json_bytes(body: bytes, limit: int) -> dict[str, Any]:

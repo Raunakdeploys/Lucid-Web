@@ -13,10 +13,12 @@ DEFAULT_N_RESULTS: int = 10
 # "ddg" = DuckDuckGo (free, no key); see search/__init__.py for all.
 DEFAULT_SEARCH_PROVIDER: str = "ddg"
 
-# DDGS auto mode can return backend-local redirect paths rather than page
-# URLs. Retry with a backend that returns directly fetchable page URLs.
-DDG_PRIMARY_BACKEND: str = "auto"
-DDG_DIRECT_FALLBACK_BACKEND: str = "yahoo"
+# The aggregate "auto" mode can wait on several providers, including blocked
+# or slow ones. Prefer the directly-returning Yahoo backend within the API
+# deadline, then use auto as a bounded fallback when it yields no usable hit.
+DDG_PRIMARY_BACKEND: str = "yahoo"
+DDG_FALLBACK_BACKEND: str = "auto"
+DDG_SEARCH_TIMEOUT_SECS: int = 4
 
 # --- Fetch ---
 # Seconds before an HTTP fetch is abandoned. Keeps slow pages from

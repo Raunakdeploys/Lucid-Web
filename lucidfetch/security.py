@@ -58,12 +58,15 @@ def safe_http_get(
     timeout: int,
     headers: dict[str, str],
     max_redirects: int = 5,
+    session: requests.Session | None = None,
+    raise_for_status: bool = True,
 ) -> tuple[requests.Response, str]:
     """GET a public URL while validating each manually followed redirect."""
     current_url = url
     for redirect_count in range(max_redirects + 1):
         validate_public_http_url(current_url)
-        response = requests.get(
+        requester = session.get if session is not None else requests.get
+        response = requester(
             current_url,
             timeout=timeout,
             headers=headers,
@@ -88,7 +91,8 @@ def safe_http_get(
                 f"Unsupported redirect status {response.status_code}",
                 response=response,
             )
-        response.raise_for_status()
+        if raise_for_status:
+            response.raise_for_status()
         return response, current_url
     raise requests.TooManyRedirects(f"Too many redirects while fetching {url!r}")
 

@@ -29,11 +29,16 @@ class AbstractFetcher(ABC):
     """
 
     @abstractmethod
-    def fetch(self, url: str) -> str | None:
+    def fetch(
+        self,
+        url: str,
+        account: dict[str, str] | None = None,
+    ) -> str | None:
         """Fetch a URL and return extracted plain text.
 
         Args:
             url: The page URL to fetch and extract.
+            account: Optional credentials scoped to an approved test-site host.
 
         Returns:
             Extracted text as a string, or None if the page could not be

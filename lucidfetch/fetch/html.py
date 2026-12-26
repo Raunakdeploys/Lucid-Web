@@ -22,8 +22,9 @@ import requests
 import trafilatura
 
 from lucidfetch.config import FETCH_TIMEOUT_SECS, MIN_EXTRACTED_CHARS
+from lucidfetch.fetch.account import safe_account_get
 from lucidfetch.fetch.base import BROWSER_HEADERS, AbstractFetcher
-from lucidfetch.security import safe_http_get, validate_public_http_url
+from lucidfetch.security import validate_public_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -186,11 +187,16 @@ class HTMLFetcher(AbstractFetcher):
         self._timeout = timeout
         self._include_tables = include_tables
 
-    def fetch(self, url: str) -> str | None:
+    def fetch(
+        self,
+        url: str,
+        account: dict[str, str] | None = None,
+    ) -> str | None:
         """Fetch a URL and return extracted plain text plus any spec tables.
 
         Args:
             url: The HTML page URL to fetch.
+            account: Optional credentials scoped to an approved test-site host.
 
         Returns:
             Extracted text (with tables appended if found), or None if all
@@ -203,12 +209,16 @@ class HTMLFetcher(AbstractFetcher):
             return None
 
         try:
-            response, final_url = safe_http_get(
+            response, final_url = safe_account_get(
                 url,
+                account,
                 timeout=self._timeout,
                 headers=BROWSER_HEADERS,
             )
-            raw_html = response.text
+            try:
+                raw_html = response.text
+            finally:
+                response.close()
         except (requests.RequestException, ValueError) as exc:
             logger.warning("Failed to fetch %s: %s", url, exc)
             raw_html = None
@@ -216,6 +226,8 @@ class HTMLFetcher(AbstractFetcher):
 
         used_playwright = False
         if not raw_html:
+            if account is not None:
+                return None
             result = _fetch_with_playwright(url)
             if result is None:
                 return None
@@ -234,14 +246,18 @@ class HTMLFetcher(AbstractFetcher):
             logger.debug("trafilatura empty for %s, trying readability", url)
             text = _fetch_with_readability(raw_html, url)
 
-        if not text:
+        if not text and account is None:
             logger.debug("readability empty for %s, trying newspaper4k", url)
             text = _fetch_with_newspaper(final_url)
 
         # Playwright render when extraction failed OR produced suspiciously
         # little text - JS-rendered SPAs return shell HTML that extracts to
         # a thin nav/footer remnant, which used to mask the real content.
-        if (not text or len(text) < MIN_EXTRACTED_CHARS) and not used_playwright:
+        if (
+            (not text or len(text) < MIN_EXTRACTED_CHARS)
+            and not used_playwright
+            and account is None
+        ):
             logger.debug("thin/no text for %s, trying playwright render", url)
             result = _fetch_with_playwright(url)
             if result:

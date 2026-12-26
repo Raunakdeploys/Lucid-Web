@@ -72,7 +72,13 @@ def test_date_hints_are_normalized_and_temporal_warnings_are_specific():
     from lucidfetch.api import _temporal_warnings
 
     assert extract_temporal_hint("Last updated on: Dec 09, 2026") == "2026-12-09"
-    assert _temporal_warnings("The previous policy was superseded.") == ["outdated"]
+    assert _temporal_warnings("The previous policy was superseded.") == [{
+        "code": "outdated",
+        "detail": (
+            "The source indicates that this information may no longer "
+            "be current."
+        ),
+    }]
     assert _temporal_warnings(
         "The amended policy has an effective date next month."
     ) == []
