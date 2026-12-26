@@ -1,0 +1,123 @@
+Attached Element Context from Integrated Browser
+
+Element: button.prc-Button-ButtonBase-9n-Xk.prc-Button-IconButton-fyge7
+
+URL: https://github.com/Raunakdeploys/Lucid-Web
+
+HTML Path: html.js-focus-visible > body > div#__primerPortalRoot__ > div > div.prc-Dialog-Backdrop-5Nt2U > div.prc-Dialog-Dialog-G8cDF > div.prc-Dialog-Header-f7Me- > div.prc-Dialog-HeaderInner-H-fFY > button.prc-Button-ButtonBase-9n-Xk.prc-Button-IconButton-fyge7
+
+Outer HTML:
+```html
+<button data-component="Dialog.CloseButton" type="button" class="prc-Button-ButtonBase-9n-Xk prc-Button-IconButton-fyge7" data-loading="false" data-no-visuals="true" data-size="medium" data-variant="invisible" aria-labelledby="_r_17_"><svg data-component="Octicon" aria-hidden="true" focusable="false" class="octicon octicon-x" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" display="inline-block" overflow="visible" style="vertical-align: text-bottom;"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"></path></svg></button>
+```
+
+Dimensions:
+- top: 40px
+- left: 549px
+- width: 32px
+- height: 32px
+
+CSS:
+```css
+* { box-sizing:border-box }
+button, input, select, textarea { font:inherit;margin:0 }
+button, input { overflow:visible }
+button, select { text-transform:none }
+input, select, textarea, button { font-family:inherit;font-size:inherit;line-height:inherit }
+button { cursor:pointer;border-radius:0 }
+button, html [type=button], [type=reset], [type=submit] { -webkit-appearance:button }
+.prc-Button-ButtonBase-9n-Xk { appearance:none;border:var(--borderWidth-thin,.0625rem) solid;border-color:var(--button-default-borderColor-rest,#d1d9e0);border-radius:var(--borderRadius-medium,.375rem);color:var(--button-default-fgColor-rest,#25292e);cursor:pointer;font-family:inherit;font-size:var(--text-body-size-medium,.875rem);font-weight:var(--base-text-weight-medium,500);align-items:center;gap:var(--base-size-8,.5rem);height:var(--control-medium-size,2rem);min-width:max-content;padding:0 var(--control-medium-paddingInline-normal,.75rem);text-align:center;-webkit-user-select:none;user-select:none;background-color:#0000;justify-content:space-between;-webkit-text-decoration:none;text-decoration:none;transition:color 80ms cubic-bezier(.65,0,.35,1),fill 80ms cubic-bezier(.65,0,.35,1),background-color 80ms cubic-bezier(.65,0,.35,1),border-color 80ms cubic-bezier(.65,0,.35,1);display:flex }
+.prc-Button-ButtonBase-9n-Xk:where(.prc-Button-IconButton-fyge7) { min-width:unset;padding:unset;width:var(--control-medium-size,2rem);flex-shrink:0;place-content:center;display:inline-grid }
+.prc-Button-ButtonBase-9n-Xk:where([data-variant=invisible]) { border-color:var(--button-invisible-borderColor-rest,#fff0);box-shadow:none;color:var(--button-default-fgColor-rest,#25292e) }
+.prc-Button-ButtonBase-9n-Xk:where([data-variant=invisible]):where(.prc-Button-IconButton-fyge7) { color:var(--button-invisible-iconColor-rest,#59636e) }
+.prc-Button-ButtonBase-9n-Xk:hover { transition-duration:80ms }
+.prc-Button-ButtonBase-9n-Xk:where([data-variant=invisible]):hover { background-color:var(--button-invisible-bgColor-hover,#818b981a);border-color:var(--button-invisible-borderColor-hover,#fff0) }
+
+/* Inherited */
+body { font-family:var(--fontStack-sansSerif,-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"); font-size:var(--body-font-size,14px); font-weight:var(--base-text-weight-normal,400); color:var(--fgColor-default,var(--color-fg-default)); line-height:1.5 }
+html { font-family:sans-serif; font-size:16px }
+[data-color-mode] { color:var(--fgColor-default,var(--color-fg-default)) }
+
+/* Resolved values */
+margin: 0px;
+padding: 0px;
+border-radius: 6px;
+border: 0.666667px /*UA*/ solid /*UA*/ rgba(0, 0, 0, 0) /*UA*/;
+text-decoration: rgb(145, 152, 161);
+align-content: center;
+align-items: center;
+appearance: none;
+background-color: rgba(101, 108, 118, 0.2);
+border-image-outset: 0 /*UA*/;
+border-image-repeat: stretch /*UA*/;
+border-image-slice: 100% /*UA*/;
+border-image-source: none /*UA*/;
+border-image-width: 1 /*UA*/;
+box-shadow: none;
+box-sizing: border-box;
+color: rgb(145, 152, 161);
+cursor: pointer;
+display: grid;
+flex-shrink: 0;
+font-family: "Mona Sans VF", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Backtick Fix", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+font-feature-settings: normal;
+font-kerning: auto;
+font-language-override: normal;
+font-optical-sizing: auto;
+font-size: 14px;
+font-size-adjust: none;
+font-stretch: 100%;
+font-style: normal;
+font-variant-alternates: normal;
+font-variant-caps: normal;
+font-variant-east-asian: normal;
+font-variant-emoji: normal;
+font-variant-ligatures: normal;
+font-variant-numeric: normal;
+font-variant-position: normal;
+font-variation-settings: normal;
+font-weight: 500;
+height: 32px;
+justify-content: center;
+letter-spacing: normal /*UA*/;
+line-height: 21px;
+min-width: auto;
+overflow-x: visible;
+overflow-y: visible;
+padding-block-end: 0px /*UA*/;
+padding-block-start: 0px /*UA*/;
+padding-inline-end: 0px /*UA*/;
+padding-inline-start: 0px /*UA*/;
+text-align: center;
+text-indent: 0px /*UA*/;
+text-rendering: auto /*UA*/;
+text-shadow: none /*UA*/;
+text-transform: none;
+transition-behavior: normal, normal, normal, normal;
+transition-delay: 0s, 0s, 0s, 0s;
+transition-duration: 0.08s;
+transition-property: color, fill, background-color, border-color;
+transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1), cubic-bezier(0.65, 0, 0.35, 1), cubic-bezier(0.65, 0, 0.35, 1), cubic-bezier(0.65, 0, 0.35, 1);
+user-select: none;
+width: 32px;
+word-spacing: 0px /*UA*/;
+
+/* CSS variables */
+--text-body-size-medium: .875rem;
+--fontStack-sansSerif: "Mona Sans VF", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Backtick Fix", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+--base-size-8: .5rem;
+--button-default-borderColor-rest: #3d444d;
+--borderRadius-medium: .375rem;
+--control-medium-paddingInline-normal: .75rem;
+--base-text-weight-normal: 400;
+--fgColor-default: #f0f6fc;
+--button-invisible-borderColor-rest: #0000;
+--base-text-weight-medium: 500;
+--control-medium-size: 2rem;
+--button-invisible-bgColor-hover: #656c7633;
+--body-font-size: .875rem;
+--borderWidth-thin: .0625rem;
+--button-invisible-iconColor-rest: #9198a1;
+--button-default-fgColor-rest: #f0f6fc;
+--button-invisible-borderColor-hover: #0000;
+```
