@@ -35,7 +35,8 @@ POST http://127.0.0.1:8787/open
 ## Use with VS Code Copilot
 
 The repository-root [.mcp.json](.mcp.json) registers LucidFetch as a local
-stdio MCP server for Copilot-compatible clients. From this project folder:
+stdio MCP server for Copilot-compatible clients when this repository is the
+workspace. From this project folder:
 
 ```text
 python -m pip install .
@@ -50,6 +51,33 @@ loaded, enable the experimental `chat.mcp.workspaceRootConfig.enabled`
 setting in VS Code. Install into the same Python environment resolved by
 `python` on VS Code's PATH; for a virtual environment, point `command` in
 `.mcp.json` at that environment's Python executable.
+
+To use LucidFetch from any project without cloning this repository, add this
+server to VS Code Copilot's global MCP configuration. Install `uv` first;
+the first server start fetches and installs LucidFetch from GitHub:
+
+```json
+{
+  "mcpServers": {
+    "lucidfetch": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Raunakdeploys/Lucid-Web.git",
+        "lucidfetch-mcp"
+      ],
+      "tools": ["lucid_search", "lucid_fetch_url", "status"]
+    }
+  }
+}
+```
+
+In VS Code, add it under **Copilot Global** in the MCP Servers customization
+editor, or save it in `~/.copilot/mcp-config.json`. Search needs no provider
+API key, but the public DuckDuckGo backend can rate-limit automated requests.
+This MCP setup is for coding-agent tool use; it is separate from the
+`agent-search/1` HTTP server used by the hackathon runner.
 
 ## Run the HTTP API
 
