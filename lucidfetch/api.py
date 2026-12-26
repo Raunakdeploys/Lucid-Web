@@ -9,6 +9,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
@@ -253,7 +254,7 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 self._handle_inspect()
             else:
                 self._handle_open()
-        except TimeoutError:
+        except (FutureTimeoutError, TimeoutError):
             self._error(504, "blocked", "Upstream request timed out", OPEN_MAX_BYTES)
         except ContractError as exc:
             status = {
