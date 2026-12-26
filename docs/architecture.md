@@ -71,9 +71,11 @@ is intentionally excluded until the server's FastMCP API is migrated.
 The DDG adapter now prefers the direct Yahoo backend and filters results to
 absolute HTTP(S) page URLs. Its aggregate `auto` backend is a bounded fallback
 because it can wait on several providers. In a local live check, `auto`
-exceeded `/find`'s 12-second deadline while direct Yahoo returned seven results
-in 1.14 seconds. The default backend timeout is four seconds, keeping fallback
-work within the endpoint budget.
+as the primary backend exceeded `/find`'s 12-second deadline. After changing
+the order, a direct Yahoo probe returned seven results in 1.25 seconds, and a
+live `/find` -> `/inspect` -> `/open` round trip completed in 5.3 seconds.
+The default per-attempt timeout is four seconds; `auto` remains available as a
+fallback when Yahoo yields no usable hit.
 
 Agent-facing tools are `lucid_search`, `lucid_fetch_url`,
 `lucid_save_finding`, `status`, and `lucid_savings_report`.
