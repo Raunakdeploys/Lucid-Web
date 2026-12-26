@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "lucidfetch": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-m", "lucidfetch.mcp"],
+      "tools": [
+        "lucid_search",
+        "lucid_fetch_url",
+        "lucid_save_finding",
+        "status",
+        "lucid_savings_report"
+      ]
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "lucidfetch",
+  "owner": {
+    "name": "StarkRyo"
+  },
+  "description": "Local evidence-first web retrieval for coding agents with MCP tools and an agent-search API",
+  "plugins": [
+    {
+      "name": "lucidfetch",
+      "source": "./plugin",
+      "description": "MCP search and fetch tools backed by a local web retrieval pipeline. Requires a local editable install; search API keys are optional.",
+      "category": "search",
+      "tags": ["web-search", "mcp", "cache", "cost-optimization", "research"]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "lucidfetch",
+  "displayName": "lucidfetch",
+  "version": "0.1.3",
+  "description": "Evidence-first local web retrieval for coding agents with MCP search and fetch tools.",
+  "author": {
+    "name": "LucidFetch contributors"
+  },
+  "license": "MIT",
+  "keywords": ["web-search", "search", "mcp", "semantic-cache", "cost-optimization"]
+}
