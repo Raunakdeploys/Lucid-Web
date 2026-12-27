@@ -58,8 +58,18 @@ def _extract_json_state_text(scripts: list[str], limit: int = 8_000) -> str:
     snippets: list[str] = []
     seen: set[str] = set()
     wanted_keys = (
-        "text", "body", "content", "description", "answer", "comment",
-        "message", "articleBody", "headline", "title", "summary", "reply",
+        "text",
+        "body",
+        "content",
+        "description",
+        "answer",
+        "comment",
+        "message",
+        "articleBody",
+        "headline",
+        "title",
+        "summary",
+        "reply",
     )
     for raw in scripts:
         try:
@@ -73,7 +83,9 @@ def _extract_json_state_text(scripts: list[str], limit: int = 8_000) -> str:
                 for key in wanted_keys:
                     val = node.get(key)
                     if isinstance(val, str):
-                        cleaned = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", val)).strip()
+                        cleaned = re.sub(
+                            r"\s+", " ", re.sub(r"<[^>]+>", " ", val)
+                        ).strip()
                         if len(cleaned) >= 12 and cleaned not in seen:
                             seen.add(cleaned)
                             snippets.append(cleaned)
@@ -96,7 +108,10 @@ def _fetch_public_alternate(
     for href in alternate_links[:3]:
         target = urljoin(base_url, href)
         parts = urlsplit(target)
-        if parts.scheme not in {"http", "https"} or (parts.hostname or "").lower() != base_host:
+        if (
+            parts.scheme not in {"http", "https"}
+            or (parts.hostname or "").lower() != base_host
+        ):
             continue
         try:
             resp, _ = safe_account_get(
@@ -139,6 +154,7 @@ def _extract_tables_from_html(raw_html: str) -> str:
     """
     try:
         import pandas as pd
+
         tables = pd.read_html(io.StringIO(raw_html), flavor="lxml")
     except ImportError:
         logger.debug("pandas not installed - skipping table extraction")
@@ -184,6 +200,7 @@ def _fetch_with_readability(raw_html: str, url: str) -> str | None:
         import re
 
         from readability import Document
+
         doc = Document(raw_html)
         summary = re.sub(
             r"<(script|style)\b[^>]*>.*?</\1>",
@@ -210,6 +227,7 @@ def _fetch_with_newspaper(
     """Extract article text using newspaper4k without bypassing safe_http_get."""
     try:
         import newspaper
+
         if raw_html is None:
             response, _ = safe_http_get(
                 url,
@@ -338,9 +356,7 @@ class HTMLFetcher(AbstractFetcher):
                 headers=headers_for_url(url, BROWSER_HEADERS),
             )
             try:
-                response_headers = {
-                    str(k): str(v) for k, v in response.headers.items()
-                }
+                response_headers = {str(k): str(v) for k, v in response.headers.items()}
                 raw_html = response.text
             finally:
                 response.close()
@@ -432,27 +448,35 @@ class HTMLFetcher(AbstractFetcher):
 
         warnings: list[dict[str, str]] = []
         if sanitized.has_injection:
-            warnings.append({
-                "code": "injection",
-                "detail": (
-                    sanitized.injection_reason
-                    or "Hidden prompt-injection content was detected and removed."
-                )[:300],
-            })
+            warnings.append(
+                {
+                    "code": "injection",
+                    "detail": (
+                        sanitized.injection_reason
+                        or "Hidden prompt-injection content was detected and removed."
+                    )[:300],
+                }
+            )
         if sanitized.login_wall:
-            warnings.append({
-                "code": "login_required",
-                "detail": (
-                    "The page appears to require authentication (login wall detected)."
-                ),
-            })
+            warnings.append(
+                {
+                    "code": "login_required",
+                    "detail": (
+                        "The page appears to require authentication "
+                        "(login wall detected)."
+                    ),
+                }
+            )
         if sanitized.soft_404:
-            warnings.append({
-                "code": "not_found",
-                "detail": (
-                    "The page returned HTTP 200 but appears to be a soft 404 or missing resource."
-                ),
-            })
+            warnings.append(
+                {
+                    "code": "not_found",
+                    "detail": (
+                        "The page returned HTTP 200 but appears to be a soft "
+                        "404 or missing resource."
+                    ),
+                }
+            )
 
         if not text and not warnings:
             logger.warning("All extraction methods failed for %s", url)

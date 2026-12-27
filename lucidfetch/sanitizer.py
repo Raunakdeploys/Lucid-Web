@@ -17,9 +17,7 @@ from typing import Any
 _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
 _CSS_RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}", re.DOTALL)
 _CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-_COLOR_RE = re.compile(
-    r"(#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)|hsla?\([^)]+\)|[a-zA-Z]+)"
-)
+_COLOR_RE = re.compile(r"(#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)|hsla?\([^)]+\)|[a-zA-Z]+)")
 _LENGTH_PX_RE = re.compile(r"(-?\d+(?:\.\d+)?)\s*(px|em|rem|pt|%)?", re.IGNORECASE)
 
 _INJECTION_DIRECTIVES_RE = re.compile(
@@ -62,29 +60,45 @@ _SOFT_404_RE = re.compile(
     re.IGNORECASE,
 )
 
-_VOID_TAGS = frozenset({
-    "area", "base", "br", "col", "embed", "hr", "img", "input",
-    "link", "meta", "param", "source", "track", "wbr",
-})
+_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
 
 _SKIP_TEXT_TAGS = frozenset({"script", "style", "svg", "noscript", "template"})
 
-_DATE_META_NAMES = frozenset({
-    "article:modified_time",
-    "article:published_time",
-    "og:updated_time",
-    "publish-date",
-    "pubdate",
-    "date",
-    "last-modified",
-    "dc.date",
-    "dc.date.issued",
-    "dc.date.modified",
-    "dcterms.modified",
-    "dcterms.created",
-    "datepublished",
-    "datemodified",
-})
+_DATE_META_NAMES = frozenset(
+    {
+        "article:modified_time",
+        "article:published_time",
+        "og:updated_time",
+        "publish-date",
+        "pubdate",
+        "date",
+        "last-modified",
+        "dc.date",
+        "dc.date.issued",
+        "dc.date.modified",
+        "dcterms.modified",
+        "dcterms.created",
+        "datepublished",
+        "datemodified",
+    }
+)
 
 _NAMED_COLORS = {
     "white": "#ffffff",
@@ -127,9 +141,11 @@ def normalize_iso_date(raw: str | None) -> str | None:
     iso = re.search(r"(?<![0-9])(19\d{2}|20\d{2})-(\d{2})-(\d{2})(?![0-9])", value)
     if iso:
         try:
-            return datetime(
-                int(iso.group(1)), int(iso.group(2)), int(iso.group(3))
-            ).date().isoformat()
+            return (
+                datetime(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+                .date()
+                .isoformat()
+            )
         except ValueError:
             pass
     for fmt in (
@@ -228,7 +244,9 @@ def _is_hiding_props(props: dict[str, str]) -> bool:
     return False
 
 
-def _collect_hidden_selectors(css_texts: list[str]) -> tuple[set[str], set[str], set[str]]:
+def _collect_hidden_selectors(
+    css_texts: list[str],
+) -> tuple[set[str], set[str], set[str]]:
     """Return (hidden_classes, hidden_ids, hidden_tags) from embedded CSS."""
     hidden_classes: set[str] = set()
     hidden_ids: set[str] = set()
@@ -407,14 +425,20 @@ class _SanitizingParser(HTMLParser):
             self.meta_refresh_login = True
 
         key = (
-            attr_map.get("property")
-            or attr_map.get("name")
-            or attr_map.get("itemprop")
-            or ""
-        ).strip().lower()
+            (
+                attr_map.get("property")
+                or attr_map.get("name")
+                or attr_map.get("itemprop")
+                or ""
+            )
+            .strip()
+            .lower()
+        )
         if key in _DATE_META_NAMES:
             parsed = normalize_iso_date(content)
-            if parsed and (self.meta_date is None or "modified" in key or "updated" in key):
+            if parsed and (
+                self.meta_date is None or "modified" in key or "updated" in key
+            ):
                 self.meta_date = parsed
         if content and _INJECTION_DIRECTIVES_RE.search(content):
             self.has_injection = True
@@ -511,10 +535,10 @@ class _SanitizingParser(HTMLParser):
             if "ld+json" in self._script_type:
                 self.json_ld_dates.extend(_extract_json_ld_dates(raw))
                 self.json_scripts.append(raw[:200_000])
-            elif (
-                "application/json" in self._script_type
-                or self._script_id in {"__NEXT_DATA__", "__NUXT_DATA__"}
-            ):
+            elif "application/json" in self._script_type or self._script_id in {
+                "__NEXT_DATA__",
+                "__NUXT_DATA__",
+            }:
                 self.json_scripts.append(raw[:200_000])
             self._in_script = False
             self._script_buf = []
@@ -610,7 +634,8 @@ def sanitize_html(raw_html: str) -> SanitizeResult:
             ):
                 parser.has_injection = True
                 parser.injection_reason = (
-                    "Visible text containing AI/agent-directed instructions was flagged."
+                    "Visible text containing AI/agent-directed instructions "
+                    "was flagged."
                 )
                 break
 
@@ -622,9 +647,8 @@ def sanitize_html(raw_html: str) -> SanitizeResult:
             and parser.visible_char_count < 2500
         )
     )
-    soft_404 = (
-        parser.visible_char_count < 1200
-        and bool(_SOFT_404_RE.search(f"{title} {visible_text[:1500]}"))
+    soft_404 = parser.visible_char_count < 1200 and bool(
+        _SOFT_404_RE.search(f"{title} {visible_text[:1500]}")
     )
 
     meta_date = parser.meta_date
