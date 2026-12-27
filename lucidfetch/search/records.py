@@ -21,7 +21,9 @@ _WIKI_API = "https://en.wikipedia.org/w/api.php"
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 
-def headers_for_url(url: str, base_headers: dict[str, str] | None = None) -> dict[str, str]:
+def headers_for_url(
+    url: str, base_headers: dict[str, str] | None = None
+) -> dict[str, str]:
     """Attach SEC_CONTACT User-Agent only for sec.gov requests."""
     headers = dict(base_headers or BROWSER_HEADERS)
     host = (urlsplit(url).hostname or "").lower()
@@ -116,4 +118,3 @@ __all__ = [
     "headers_for_url",
     "wikipedia_candidates",
 ]
-

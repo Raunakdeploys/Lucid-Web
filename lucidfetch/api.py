@@ -117,8 +117,21 @@ def _date_hint(text: str) -> str | None:
 def _rank_slices(slices: list[Any], query: str) -> list[Any]:
     """Put query-relevant slices first while keeping stable page order on ties."""
     stop_words = {
-        "about", "after", "before", "from", "into", "that", "this", "with",
-        "what", "when", "where", "which", "who", "will", "your",
+        "about",
+        "after",
+        "before",
+        "from",
+        "into",
+        "that",
+        "this",
+        "with",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "will",
+        "your",
     }
     terms = {
         term
@@ -144,9 +157,7 @@ def _rank_slices(slices: list[Any], query: str) -> list[Any]:
         if query.lower() in f"{item.title} {item.content}".lower():
             score += 3
         score += 4.0 * claim_support_score(query, item.title, item.content)
-        if item.kind == "table" and any(
-            term in item.content.lower() for term in terms
-        ):
+        if item.kind == "table" and any(term in item.content.lower() for term in terms):
             score += 1.0
         scored.append((score, index, item))
     scored.sort(key=lambda entry: (-entry[0], entry[1]))
@@ -359,9 +370,7 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         if value is None:
             return None
         if not isinstance(value, dict) or set(value) != {"search_url"}:
-            raise ContractError(
-                "unsupported", "source must contain a search_url"
-            )
+            raise ContractError("unsupported", "source must contain a search_url")
         search_url = value["search_url"]
         if not isinstance(search_url, str) or not search_url.strip():
             raise ContractError(
@@ -383,9 +392,12 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         on_search_results: Callable[[list[SearchResult]], None],
     ) -> dict[str, Any]:
         freshness_hint = (
-            "realtime" if freshness_days is not None and freshness_days <= 1
-            else "recent" if freshness_days is not None and freshness_days <= 30
-            else "stable" if freshness_days is not None
+            "realtime"
+            if freshness_days is not None and freshness_days <= 1
+            else "recent"
+            if freshness_days is not None and freshness_days <= 30
+            else "stable"
+            if freshness_days is not None
             else None
         )
         search_adapter = None
@@ -399,11 +411,7 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 raise ContractError("blocked", str(exc)) from exc
 
         # Cached pages cannot satisfy an explicit source or age constraint.
-        use_cache = (
-            freshness_days is None
-            and source_url is None
-            and account is None
-        )
+        use_cache = freshness_days is None and source_url is None and account is None
         search_query = _role_search_query(query, role)
         fast_rankers = (BM25Ranker(top_k=100),)
         try:
@@ -459,29 +467,30 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     continue
                 seen_urls.add(hit.url)
-                grouped.append((
-                    chunk_count + idx,
-                    hit.url,
-                    type(
-                        "_ExtraChunk",
-                        (),
-                        {
-                            "url": hit.url,
-                            "title": hit.title,
-                            "text": hit.snippet,
-                        },
-                    )(),
-                ))
+                grouped.append(
+                    (
+                        chunk_count + idx,
+                        hit.url,
+                        type(
+                            "_ExtraChunk",
+                            (),
+                            {
+                                "url": hit.url,
+                                "title": hit.title,
+                                "text": hit.snippet,
+                            },
+                        )(),
+                    )
+                )
 
         dup_pens = duplicate_penalties([c.text for _, _, c in grouped])
-        query_terms = {
-            t for t in re.findall(r"[a-z0-9]+", query.lower())
-            if len(t) > 2
-        }
+        query_terms = {t for t in re.findall(r"[a-z0-9]+", query.lower()) if len(t) > 2}
         total_items = max(1, len(grouped))
         scored_candidates: list[tuple[float, dict[str, Any]]] = []
         cutoff = (
-            (datetime.now(timezone.utc).date() - timedelta(days=freshness_days)).isoformat()
+            (
+                datetime.now(timezone.utc).date() - timedelta(days=freshness_days)
+            ).isoformat()
             if freshness_days is not None
             else None
         )
@@ -545,16 +554,18 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 evidence=ev,
                 dup=dup_pen >= 0.25,
             )
-            scored_candidates.append((
-                score,
-                {
-                    "url": url,
-                    "title": title,
-                    "date": date,
-                    "trust": trust,
-                    "why": why_text,
-                },
-            ))
+            scored_candidates.append(
+                (
+                    score,
+                    {
+                        "url": url,
+                        "title": title,
+                        "date": date,
+                        "trust": trust,
+                        "why": why_text,
+                    },
+                )
+            )
 
         scored_candidates.sort(key=lambda entry: entry[0], reverse=True)
         return {"results": [entry for _, entry in scored_candidates[:10]]}
@@ -567,8 +578,7 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         freshness_days: int | None,
     ) -> dict[str, Any]:
         terms = {
-            term for term in re.findall(r"[a-z0-9]+", query.lower())
-            if len(term) > 2
+            term for term in re.findall(r"[a-z0-9]+", query.lower()) if len(term) > 2
         }
         count = max(1, len(search_results))
         best_by_url: dict[str, tuple[float, SearchResult]] = {}
@@ -609,8 +619,7 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         cutoff = None
         if freshness_days is not None:
             cutoff = (
-                datetime.now(timezone.utc).date()
-                - timedelta(days=freshness_days)
+                datetime.now(timezone.utc).date() - timedelta(days=freshness_days)
             ).isoformat()
         results: list[dict[str, Any]] = []
         for _, candidate in candidates:
@@ -618,17 +627,19 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
             date = _date_hint(text)
             if cutoff is not None and date is not None and date < cutoff:
                 continue
-            results.append({
-                "url": candidate.url,
-                "title": (
-                    candidate.title
-                    or urlsplit(candidate.url).hostname
-                    or candidate.url
-                )[:500],
-                "date": date,
-                "trust": round(_authority(candidate.url), 2),
-                "why": _why(text, role, query),
-            })
+            results.append(
+                {
+                    "url": candidate.url,
+                    "title": (
+                        candidate.title
+                        or urlsplit(candidate.url).hostname
+                        or candidate.url
+                    )[:500],
+                    "date": date,
+                    "trust": round(_authority(candidate.url), 2),
+                    "why": _why(text, role, query),
+                }
+            )
             if len(results) == 10:
                 break
         return {"results": results}
@@ -694,17 +705,21 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         if not text:
             lowered = url.lower()
             if not any(w["code"] in {"login_required", "not_found"} for w in warnings):
-                warnings.append(_warning(
-                    "not_found",
-                    "The requested page returned no extractable text.",
-                ))
+                warnings.append(
+                    _warning(
+                        "not_found",
+                        "The requested page returned no extractable text.",
+                    )
+                )
             if ("login" in lowered or "signin" in lowered) and not any(
                 w["code"] == "login_required" for w in warnings
             ):
-                warnings.append(_warning(
-                    "login_required",
-                    "The URL appears to point to a login page.",
-                ))
+                warnings.append(
+                    _warning(
+                        "login_required",
+                        "The URL appears to point to a login page.",
+                    )
+                )
             return (
                 {"outline": [], "warnings": warnings},
                 None,
@@ -714,7 +729,9 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         injection_detected = has_injection_warning(slices) or (
             doc is not None and doc.has_injection
         )
-        doc_date = doc.date if doc is not None else extract_best_date(url=url, text=text)
+        doc_date = (
+            doc.date if doc is not None else extract_best_date(url=url, text=text)
+        )
         timeline = extract_timeline_lines(text)
         slices = _rank_slices(slices, query)[:200]
         account_scope = secrets.token_hex(8) if account is not None else ""
@@ -736,42 +753,52 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
             )
 
         if injection_detected and not any(w["code"] == "injection" for w in warnings):
-            warnings.append(_warning(
-                "injection",
-                "Potential prompt-injection content was detected and neutralized.",
-            ))
+            warnings.append(
+                _warning(
+                    "injection",
+                    "Potential prompt-injection content was detected and neutralized.",
+                )
+            )
         if (
             "login" in text.lower()
             and "password" in text.lower()
             and not any(w["code"] == "login_required" for w in warnings)
         ):
-            warnings.append(_warning(
-                "login_required",
-                "The page appears to request authentication.",
-            ))
+            warnings.append(
+                _warning(
+                    "login_required",
+                    "The page appears to request authentication.",
+                )
+            )
         for warning in _temporal_warnings(text):
             if warning not in warnings:
                 warnings.append(warning)
         if timeline and not any(w["code"] == "outdated" for w in warnings):
-            warnings.append(_warning(
-                "other",
-                "Dated changes found: " + " | ".join(timeline[:2]),
-            ))
+            warnings.append(
+                _warning(
+                    "other",
+                    "Dated changes found: " + " | ".join(timeline[:2]),
+                )
+            )
 
         outline = [item.outline() for item in slices]
         response = {
             "outline": outline,
             "warnings": warnings,
         }
-        while outline and len(
-            json.dumps(response, ensure_ascii=False).encode("utf-8")
-        ) > INSPECT_MAX_BYTES:
+        while (
+            outline
+            and len(json.dumps(response, ensure_ascii=False).encode("utf-8"))
+            > INSPECT_MAX_BYTES
+        ):
             outline.pop()
         return (
             response,
-            [item for item in slices if item.slice_id in {
-                entry["slice_id"] for entry in outline
-            }],
+            [
+                item
+                for item in slices
+                if item.slice_id in {entry["slice_id"] for entry in outline}
+            ],
         )
 
     def _handle_open(self) -> None:
@@ -791,20 +818,24 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 "utf-8",
                 errors="ignore",
             )
-            warnings = [_warning(
-                "partial",
-                "The slice was truncated to fit the response-size limit.",
-            )]
+            warnings = [
+                _warning(
+                    "partial",
+                    "The slice was truncated to fit the response-size limit.",
+                )
+            ]
         else:
             warnings = []
 
         from lucidfetch.security import is_prompt_injection
 
         if is_prompt_injection(content):
-            warnings.append(_warning(
-                "injection",
-                "Potential prompt-injection content was detected in this slice.",
-            ))
+            warnings.append(
+                _warning(
+                    "injection",
+                    "Potential prompt-injection content was detected in this slice.",
+                )
+            )
         warnings.extend(
             warning
             for warning in _temporal_warnings(content)
@@ -830,4 +861,3 @@ def create_server(
 
         pipeline = get_default_pipeline()
     return LucidHTTPServer((host, port), pipeline)
-

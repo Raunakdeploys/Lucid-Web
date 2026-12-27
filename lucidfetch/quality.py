@@ -53,10 +53,20 @@ _ESTABLISHED_SUFFIXES = (
     "arxiv.org",
 )
 
-_AFFILIATE_PARAMS = frozenset({
-    "tag", "aff", "aff_id", "affiliate", "affiliate_id",
-    "clickid", "irclickid", "ref", "subid", "utm_affiliate",
-})
+_AFFILIATE_PARAMS = frozenset(
+    {
+        "tag",
+        "aff",
+        "aff_id",
+        "affiliate",
+        "affiliate_id",
+        "clickid",
+        "irclickid",
+        "ref",
+        "subid",
+        "utm_affiliate",
+    }
+)
 
 _AFFILIATE_TEXT_RE = re.compile(
     r"\b(?:affiliate link|earn a commission|paid commission|sponsored post|"
@@ -105,41 +115,197 @@ _TIMELINE_RE = re.compile(
 
 _URL_DATE_RE = re.compile(r"/(19\d{2}|20\d{2})/(\d{2})/(\d{2})(?:/|$)")
 
-_STOP_WORDS = frozenset({
-    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
-    "in", "is", "it", "of", "on", "or", "that", "the", "this", "to",
-    "was", "with", "what", "when", "where", "which", "who",
-})
+_STOP_WORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "from",
+        "in",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "that",
+        "the",
+        "this",
+        "to",
+        "was",
+        "with",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+    }
+)
 
 _ROLE_PROFILES: tuple[tuple[frozenset[str], tuple[str, ...], tuple[str, ...]], ...] = (
     (
-        frozenset({"finance", "financial", "accounting", "investor", "cfo", "billing", "procurement"}),
-        ("pricing", "billing", "cost", "free tier", "minimum charge", "allowance", "revenue", "budget", "usd"),
+        frozenset(
+            {
+                "finance",
+                "financial",
+                "accounting",
+                "investor",
+                "cfo",
+                "billing",
+                "procurement",
+            }
+        ),
+        (
+            "pricing",
+            "billing",
+            "cost",
+            "free tier",
+            "minimum charge",
+            "allowance",
+            "revenue",
+            "budget",
+            "usd",
+        ),
         ("sec.gov", "investor.", "pricing.", "finance."),
     ),
     (
-        frozenset({"security", "secure", "cybersecurity", "ciso", "risk", "compliance", "infosec"}),
-        ("security", "isolation", "encryption", "at-rest", "compliance", "vulnerability", "patches", "sandbox", "kms", "advisory"),
-        ("nist.gov", "cve.org", "security.", "cloudflare.com", "docs.aws.amazon.com", "cloud.google.com"),
+        frozenset(
+            {
+                "security",
+                "secure",
+                "cybersecurity",
+                "ciso",
+                "risk",
+                "compliance",
+                "infosec",
+            }
+        ),
+        (
+            "security",
+            "isolation",
+            "encryption",
+            "at-rest",
+            "compliance",
+            "vulnerability",
+            "patches",
+            "sandbox",
+            "kms",
+            "advisory",
+        ),
+        (
+            "nist.gov",
+            "cve.org",
+            "security.",
+            "cloudflare.com",
+            "docs.aws.amazon.com",
+            "cloud.google.com",
+        ),
     ),
     (
-        frozenset({"engineering", "engineer", "developer", "technical", "devops", "sre", "architect"}),
-        ("documentation", "limits", "memory", "cpu", "performance", "api", "runtime", "architecture", "benchmark", "changelog"),
+        frozenset(
+            {
+                "engineering",
+                "engineer",
+                "developer",
+                "technical",
+                "devops",
+                "sre",
+                "architect",
+            }
+        ),
+        (
+            "documentation",
+            "limits",
+            "memory",
+            "cpu",
+            "performance",
+            "api",
+            "runtime",
+            "architecture",
+            "benchmark",
+            "changelog",
+        ),
         ("developer.", "developers.", "docs.", "github.com", "mozilla.org"),
     ),
     (
-        frozenset({"disaster", "relief", "emergency", "humanitarian", "response", "coordinator"}),
-        ("disaster", "relief", "emergency", "deployment", "shelter", "rations", "meals", "crisis", "water", "portable"),
+        frozenset(
+            {
+                "disaster",
+                "relief",
+                "emergency",
+                "humanitarian",
+                "response",
+                "coordinator",
+            }
+        ),
+        (
+            "disaster",
+            "relief",
+            "emergency",
+            "deployment",
+            "shelter",
+            "rations",
+            "meals",
+            "crisis",
+            "water",
+            "portable",
+        ),
         (".gov", "redcross", "fema"),
     ),
     (
-        frozenset({"festival", "event", "concert", "catering", "outdoor", "planner", "hospitality"}),
-        ("festival", "event", "crowd", "vendor", "permit", "outdoor", "power", "generator", "service", "throughput"),
+        frozenset(
+            {
+                "festival",
+                "event",
+                "concert",
+                "catering",
+                "outdoor",
+                "planner",
+                "hospitality",
+            }
+        ),
+        (
+            "festival",
+            "event",
+            "crowd",
+            "vendor",
+            "permit",
+            "outdoor",
+            "power",
+            "generator",
+            "service",
+            "throughput",
+        ),
         (),
     ),
     (
-        frozenset({"cooking", "culinary", "course", "teaching", "education", "community", "instructor"}),
-        ("course", "class", "training", "lesson", "community", "kitchen", "instruction", "curriculum", "workshop"),
+        frozenset(
+            {
+                "cooking",
+                "culinary",
+                "course",
+                "teaching",
+                "education",
+                "community",
+                "instructor",
+            }
+        ),
+        (
+            "course",
+            "class",
+            "training",
+            "lesson",
+            "community",
+            "kitchen",
+            "instruction",
+            "curriculum",
+            "workshop",
+        ),
         (".edu", ".org"),
     ),
 )
@@ -223,7 +389,8 @@ def role_profile(role: str | None) -> tuple[set[str], tuple[str, ...]]:
     if not role:
         return set(), ()
     tokens = {
-        tok for tok in re.findall(r"[a-z0-9]+", role.lower())
+        tok
+        for tok in re.findall(r"[a-z0-9]+", role.lower())
         if len(tok) > 2 and tok not in _STOP_WORDS
     }
     terms = set(tokens)
@@ -240,7 +407,8 @@ def role_search_query(query: str, role: str | None) -> str | None:
     if not role:
         return None
     tokens = [
-        tok for tok in re.findall(r"[a-z0-9]+", role.lower())
+        tok
+        for tok in re.findall(r"[a-z0-9]+", role.lower())
         if len(tok) > 2 and tok not in _STOP_WORDS
     ]
     token_set = set(tokens)
@@ -335,13 +503,15 @@ def extract_best_date(
 def supersession_warnings(text: str) -> list[dict[str, str]]:
     """Return outdated warning if text marks itself superseded/deprecated."""
     if _OUTDATED_RE.search(text):
-        return [{
-            "code": "outdated",
-            "detail": (
-                "The source indicates that this information may no longer "
-                "be current."
-            ),
-        }]
+        return [
+            {
+                "code": "outdated",
+                "detail": (
+                    "The source indicates that this information may no longer "
+                    "be current."
+                ),
+            }
+        ]
     return []
 
 

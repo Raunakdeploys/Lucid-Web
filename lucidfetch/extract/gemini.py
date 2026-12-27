@@ -71,7 +71,8 @@ class GeminiExtractor(AbstractExtractor):
                 generation_config=genai.GenerationConfig(
                     temperature=self._temperature,
                     max_output_tokens=self._max_tokens,
-                    # Force JSON output - removes the markdown-wrapped-JSON failure mode.
+                    # Force JSON output, removing the markdown-wrapped-JSON
+                    # failure mode.
                     response_mime_type="application/json",
                 ),
             )
