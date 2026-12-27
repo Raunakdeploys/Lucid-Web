@@ -79,11 +79,12 @@ class BraveSearchAdapter(AbstractSearchAdapter):
         return [
             SearchResult(
                 url=hit["url"],
-                title=hit["title"],
-                snippet=hit.get("description", ""),
+                title=hit.get("title") or "",
+                snippet=hit.get("description") or "",
                 rank=i + 1,
             )
-            for i, hit in enumerate(web_results)
+            for i, hit in enumerate(web_results[:n_results])
+            if isinstance(hit, dict) and hit.get("url")
         ]
 
     @property

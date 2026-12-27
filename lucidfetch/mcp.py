@@ -19,6 +19,7 @@ Requires the MCP SDK, included in the core package dependencies.
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 
@@ -54,8 +55,10 @@ def main() -> None:
     pipeline = get_default_pipeline()
     # Counter snapshot at startup: lucid_savings_report shows "this session"
     # (since the server started) alongside the lifetime total.
+    from lucidfetch.config import DEFAULT_CACHE_DB
     from lucidfetch.receipts import get_counters
-    session_baseline = get_counters()
+    cache_db = os.environ.get("LUCIDFETCH_CACHE_DB") or DEFAULT_CACHE_DB
+    session_baseline = get_counters(db_path=cache_db)
 
     @server.tool(description=LUCID_SEARCH_TOOL["description"])
     def lucid_search(query: str, force_fresh: bool = False,
@@ -113,7 +116,7 @@ def main() -> None:
     def lucid_savings_report() -> str:
         """What lucidfetch has saved vs hosted web-search pricing: this
         session (since the server started) plus the lifetime total."""
-        report = _lucid_savings_report(baseline=session_baseline)
+        report = _lucid_savings_report(db_path=cache_db, baseline=session_baseline)
         notice = available_update()
         return report + ("\n\n" + notice if notice else "")
 

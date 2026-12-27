@@ -253,3 +253,42 @@ def test_login_posts_credentials_only_to_same_host(monkeypatch):
         "username": "judge",
         "password": "private",
     }
+
+
+def test_login_redirect_rejects_https_downgrade(monkeypatch):
+    class DowngradeSession(requests.Session):
+        def post(self, url, data=None, **kwargs):
+            return _response(
+                status=302,
+                headers={"Location": "http://case-456.sites.hack.produck.dev/dashboard"},
+            )
+
+    host = "case-456.sites.hack.produck.dev"
+    login_url = f"https://{host}/login"
+    monkeypatch.setattr(
+        "lucidfetch.fetch.account.safe_http_get",
+        lambda url, **kwargs: (
+            _response(
+                '<form action="/session">'
+                '<input name="username">'
+                '<input type="password" name="password">'
+                "</form>"
+            ),
+            url,
+        ),
+    )
+    monkeypatch.setattr(
+        "lucidfetch.fetch.account.validate_public_http_url",
+        lambda url: url,
+    )
+    session = DowngradeSession()
+    try:
+        assert not _try_login(
+            f"https://{host}/case",
+            login_url,
+            {"username": "judge", "password": "private"},
+            session,
+            timeout=1,
+        )
+    finally:
+        session.close()

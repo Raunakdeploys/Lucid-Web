@@ -42,3 +42,22 @@ def test_sentence_selection_preserves_negation_and_qualifiers_verbatim():
 
     assert "does not apply" in selected
     assert "even when they remain active" in selected
+
+
+def test_sentence_selection_prefers_highest_scoring_sentence_later_in_text():
+    text = (
+        "Alpha note one. "
+        "Alpha note two. "
+        "Alpha note three. "
+        "Alpha note four. "
+        "Alpha beta gamma exact target sentence."
+    )
+
+    selected = select_passage(
+        "alpha beta gamma exact target",
+        "Notes",
+        "section",
+        text,
+    )
+
+    assert "exact target sentence" in selected

@@ -9,6 +9,9 @@ from lucidfetch.api import create_server
 
 
 def main() -> None:
+    from lucidfetch._env import load_env_for_entry_point
+    load_env_for_entry_point()
+
     parser = argparse.ArgumentParser(description="Run the LUCID HTTP server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8787)

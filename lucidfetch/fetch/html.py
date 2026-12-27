@@ -24,7 +24,7 @@ import trafilatura
 from lucidfetch.config import FETCH_TIMEOUT_SECS, MIN_EXTRACTED_CHARS
 from lucidfetch.fetch.account import safe_account_get
 from lucidfetch.fetch.base import BROWSER_HEADERS, AbstractFetcher
-from lucidfetch.security import validate_public_http_url
+from lucidfetch.security import safe_http_get, validate_public_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +80,19 @@ def _extract_metadata_block(raw_html: str) -> str:
 def _fetch_with_readability(raw_html: str, url: str) -> str | None:
     """Extract main content using the readability-lxml reader-mode algorithm."""
     try:
+        import html as html_lib
+        import re
+
         from readability import Document
         doc = Document(raw_html)
-        # summary() returns HTML - strip tags for plain text
-        import re
-        text = re.sub(r"<[^>]+>", " ", doc.summary())
+        summary = re.sub(
+            r"<(script|style)\b[^>]*>.*?</\1>",
+            " ",
+            doc.summary(),
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        # summary() returns HTML - strip tags and unescape entities for plain text
+        text = html_lib.unescape(re.sub(r"<[^>]+>", " ", summary))
         text = re.sub(r"\s+", " ", text).strip()
         return text if len(text) > 100 else None
     except ImportError:
@@ -95,12 +103,25 @@ def _fetch_with_readability(raw_html: str, url: str) -> str | None:
         return None
 
 
-def _fetch_with_newspaper(url: str) -> str | None:
-    """Extract article text using newspaper4k."""
+def _fetch_with_newspaper(
+    url: str,
+    raw_html: str | None = None,
+) -> str | None:
+    """Extract article text using newspaper4k without bypassing safe_http_get."""
     try:
         import newspaper
+        if raw_html is None:
+            response, _ = safe_http_get(
+                url,
+                timeout=FETCH_TIMEOUT_SECS,
+                headers=BROWSER_HEADERS,
+            )
+            try:
+                raw_html = response.text
+            finally:
+                response.close()
         article = newspaper.Article(url)
-        article.download()
+        article.download(input_html=raw_html)
         article.parse()
         return article.text if article.text else None
     except ImportError:
@@ -248,7 +269,7 @@ class HTMLFetcher(AbstractFetcher):
 
         if not text and account is None:
             logger.debug("readability empty for %s, trying newspaper4k", url)
-            text = _fetch_with_newspaper(final_url)
+            text = _fetch_with_newspaper(final_url, raw_html=raw_html)
 
         # Playwright render when extraction failed OR produced suspiciously
         # little text - JS-rendered SPAs return shell HTML that extracts to

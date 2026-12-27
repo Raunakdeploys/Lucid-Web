@@ -31,10 +31,10 @@ def validate_public_http_url(url: str) -> str:
     except ValueError:
         try:
             addresses = {
-                ipaddress.ip_address(info[4][0])
+                ipaddress.ip_address(info[4][0].split("%", 1)[0])
                 for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
             }
-        except socket.gaierror as exc:
+        except (socket.gaierror, ValueError) as exc:
             raise ValueError("Hostname could not be resolved") from exc
 
     if not addresses:
@@ -72,7 +72,7 @@ def safe_http_get(
             headers=headers,
             allow_redirects=False,
         )
-        if response.is_redirect:
+        if response.is_redirect or response.status_code in {301, 302, 303, 307, 308}:
             location = response.headers.get("Location")
             response.close()
             if not location:
@@ -92,7 +92,11 @@ def safe_http_get(
                 response=response,
             )
         if raise_for_status:
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except Exception:
+                response.close()
+                raise
         return response, current_url
     raise requests.TooManyRedirects(f"Too many redirects while fetching {url!r}")
 

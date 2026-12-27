@@ -37,7 +37,7 @@ def fetch(
     Returns:
         Extracted text, or None if the page could not be fetched.
     """
-    if url.lower().split("?")[0].endswith(".pdf"):
+    if url.lower().split("#", 1)[0].split("?", 1)[0].endswith(".pdf"):
         return _pdf_fetcher.fetch(url, account=account)
     return _html_fetcher.fetch(url, account=account)
 

@@ -33,21 +33,26 @@ def reciprocal_rank_fusion(
 
     Args:
         ranked_lists: Each list is a ranking of chunks (best first). Chunks
-                      are deduplicated by `.text` - if the same chunk appears
-                      in two lists its RRF scores sum.
+                      are deduplicated by `(url, text)` - if the same chunk
+                      appears in two lists its RRF scores sum.
         k: Smoothing constant. Default 60 is the standard value.
 
     Returns:
         A single ranked list sorted by descending fused RRF score. Each
         returned chunk has `.score` set to its RRF score.
     """
-    # Dedupe by chunk text - two rankers producing the same chunk should
-    # reinforce each other, not double-count as separate results.
-    fused: dict[str, tuple[Chunk, float]] = {}
+    # Dedupe by (url, text) - two rankers returning the same chunk reinforce
+    # each other, while identical boilerplate on different URLs (or repeated
+    # within the same ranker list) does not get artificially boosted.
+    fused: dict[tuple[str, str], tuple[Chunk, float]] = {}
 
     for ranked in ranked_lists:
+        seen_in_list: set[tuple[str, str]] = set()
         for rank_idx, chunk in enumerate(ranked, start=1):
-            key = chunk.text
+            key = (chunk.url, chunk.text)
+            if key in seen_in_list:
+                continue
+            seen_in_list.add(key)
             rrf_contribution = 1.0 / (k + rank_idx)
             if key in fused:
                 existing_chunk, existing_score = fused[key]

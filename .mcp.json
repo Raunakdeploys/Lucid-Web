@@ -2,7 +2,6 @@
   "mcpServers": {
     "lucidfetch": {
       "type": "stdio",
-      "type": "stdio",
       "command": "python",
       "args": ["-m", "lucidfetch.mcp"],
       "tools": [

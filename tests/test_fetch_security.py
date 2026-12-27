@@ -81,3 +81,26 @@ def test_safe_http_get_follows_valid_redirect_manually(monkeypatch):
     assert final_url == "https://example.com/final"
     assert len(calls) == 2
     assert all(kwargs["allow_redirects"] is False for _, kwargs in calls)
+
+
+def test_safe_http_get_closes_response_on_http_error(monkeypatch):
+    resp = FakeResponse(500, text="error")
+    monkeypatch.setattr(
+        security,
+        "validate_public_http_url",
+        lambda url: url,
+    )
+    monkeypatch.setattr(
+        security.requests,
+        "get",
+        lambda url, **kwargs: resp,
+    )
+
+    with pytest.raises(requests.HTTPError):
+        security.safe_http_get(
+            "https://example.com/boom",
+            timeout=1,
+            headers={},
+        )
+
+    assert resp.closed is True

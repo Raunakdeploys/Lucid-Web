@@ -20,6 +20,7 @@ without search).
 from __future__ import annotations
 
 import logging
+import threading
 
 from lucidfetch.compress import compress_chunks
 from lucidfetch.config import (
@@ -168,6 +169,7 @@ LUCID_SAVE_FINDING_TOOL: dict = {
 # Lazily created so importing this module stays free - the pipeline spins up
 # search adapters and a cache file only when the first tool call arrives.
 _default_pipeline: Pipeline | None = None
+_pipeline_lock = threading.Lock()
 
 
 def get_default_pipeline() -> Pipeline:
@@ -189,14 +191,16 @@ def get_default_pipeline() -> Pipeline:
     """
     global _default_pipeline
     if _default_pipeline is None:
-        import os
+        with _pipeline_lock:
+            if _default_pipeline is None:
+                import os
 
-        from lucidfetch.search import get_search_adapter
-        provider = os.environ.get("LUCIDFETCH_PROVIDER", "multi")
-        db = os.environ.get("LUCIDFETCH_CACHE_DB")
-        cache = SemanticSqliteCache(db_path=db) if db else SemanticSqliteCache()
-        _default_pipeline = Pipeline(search=get_search_adapter(provider),
-                                     cache=cache)
+                from lucidfetch.search import get_search_adapter
+                provider = os.environ.get("LUCIDFETCH_PROVIDER", "multi")
+                db = os.environ.get("LUCIDFETCH_CACHE_DB")
+                cache = SemanticSqliteCache(db_path=db) if db else SemanticSqliteCache()
+                _default_pipeline = Pipeline(search=get_search_adapter(provider),
+                                             cache=cache)
     return _default_pipeline
 
 

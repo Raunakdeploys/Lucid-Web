@@ -113,14 +113,23 @@ class FallbackSearchAdapter(AbstractSearchAdapter):
         Raises:
             RuntimeError: If every engine raised or was benched.
         """
-        last_exc: Exception | None = None
-        saw_clean_empty = False
+        active = [
+            adapter
+            for adapter in self._adapters
+            if self._breakers[adapter.provider_name].allow()
+        ]
         for adapter in self._adapters:
-            breaker = self._breakers[adapter.provider_name]
-            if not breaker.allow():
+            if adapter not in active:
                 logger.info("fallback: %s benched (breaker open) - skipping",
                             adapter.provider_name)
-                continue
+        if not active:
+            # Every breaker open: probe in priority order rather than fail cold.
+            active = self._adapters
+
+        last_exc: Exception | None = None
+        saw_clean_empty = False
+        for index, adapter in enumerate(active):
+            breaker = self._breakers[adapter.provider_name]
             try:
                 results = adapter.search(query, n_results=n_results)
             except Exception as exc:
@@ -133,11 +142,13 @@ class FallbackSearchAdapter(AbstractSearchAdapter):
                 breaker.record_success()
                 return results
             # Empty with no exception: likely a silent block (DDG's 202
-            # pattern) - counts as failure and falls through.
-            breaker.record_failure()
+            # pattern) when another engine remains; don't penalize the last
+            # engine for genuinely empty queries.
+            if index < len(active) - 1:
+                breaker.record_failure()
+                logger.warning("fallback: %s returned 0 results - trying next",
+                               adapter.provider_name)
             saw_clean_empty = True
-            logger.warning("fallback: %s returned 0 results - trying next",
-                           adapter.provider_name)
         if saw_clean_empty:
             return []
         raise RuntimeError(

@@ -25,8 +25,9 @@ class _ResultLinks(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag.lower() != "a":
             return
-        values = dict(attrs)
-        if "next" in values.get("rel", "").lower().split():
+        values = {key.lower(): value for key, value in attrs}
+        rel_value = values.get("rel") or ""
+        if "next" in rel_value.lower().split():
             self.next_href = self.next_href or values.get("href")
             return
         if self._href is not None:
@@ -114,7 +115,7 @@ def _json_results(
                     "",
                 )
                 results.append((url, title, snippet))
-            elif depth < 5:
+            if depth < 5:
                 pending.extend(
                     (child, depth + 1)
                     for child in value.values()
@@ -151,10 +152,13 @@ def _xml_results(text: str) -> list[tuple[str, str, str]]:
         if not link:
             continue
         title = fields.get("title")
-        snippet = (
-            fields.get("description")
-            or fields.get("summary")
-            or fields.get("content")
+        snippet = next(
+            (
+                fields[name]
+                for name in ("description", "summary", "content")
+                if fields.get(name) is not None
+            ),
+            None,
         )
         results.append((
             link.strip(),
@@ -190,7 +194,11 @@ class SourceSearchAdapter(AbstractSearchAdapter):
         target = _query_url(self._search_url, query)
         results: list[SearchResult] = []
         seen: set[str] = set()
+        visited_pages: set[str] = set()
         for _ in range(self._max_pages):
+            if target in visited_pages:
+                break
+            visited_pages.add(target)
             response, final_url = safe_account_get(
                 target,
                 self._account,
@@ -205,7 +213,16 @@ class SourceSearchAdapter(AbstractSearchAdapter):
                 body = response.text[:1_000_000]
                 next_href = None
                 if "json" in content_type or body.lstrip().startswith(("{", "[")):
-                    entries, next_href = _json_results(response.json())
+                    try:
+                        entries, next_href = _json_results(response.json())
+                    except ValueError:
+                        parser = _ResultLinks()
+                        parser.feed(body)
+                        entries = [
+                            (url, title, "")
+                            for url, title in parser.results
+                        ]
+                        next_href = parser.next_href
                 elif (
                     "xml" in content_type
                     or body.lstrip().startswith(("<?xml", "<rss", "<feed"))

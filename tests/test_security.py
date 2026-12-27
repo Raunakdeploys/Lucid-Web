@@ -82,3 +82,19 @@ def test_date_hints_are_normalized_and_temporal_warnings_are_specific():
     assert _temporal_warnings(
         "The amended policy has an effective date next month."
     ) == []
+
+
+def test_dom_table_parser_keeps_rows_together_and_sections_keep_paragraphs():
+    slices = build_slices(
+        "https://example.com/page",
+        "# Section\n" + ("a" * 3000) + "\n\n" + ("b" * 2000),
+        raw_html=(
+            "<table><tr><th>Name</th><th>Value</th></tr>"
+            "<tr><td>Alpha</td><td>42</td></tr></table>"
+        ),
+    )
+
+    table = next(item for item in slices if item.kind == "table")
+    assert table.content == "Name | Value\nAlpha | 42"
+    section_slices = [item for item in slices if item.kind == "section"]
+    assert len(section_slices) == 2

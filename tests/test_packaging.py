@@ -75,7 +75,17 @@ def test_plugin_manifests_parse_and_agree():
 
 
 def test_vscode_mcp_config_uses_local_module():
-    config = json.loads((ROOT / ".mcp.json").read_text())
+    def no_duplicate_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            assert key not in result, f"Duplicate JSON key: {key!r}"
+            result[key] = value
+        return result
+
+    config = json.loads(
+        (ROOT / ".mcp.json").read_text(),
+        object_pairs_hook=no_duplicate_keys,
+    )
     server = config["mcpServers"]["lucidfetch"]
 
     assert server["type"] == "stdio"

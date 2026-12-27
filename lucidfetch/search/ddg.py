@@ -105,8 +105,8 @@ class DDGSearchAdapter(AbstractSearchAdapter):
         return [
             SearchResult(
                 url=hit["href"],
-                title=hit["title"],
-                snippet=hit["body"],
+                title=hit.get("title") or "",
+                snippet=hit.get("body") or "",
                 rank=i + 1,  # 1-based rank, position in DDG result list
             )
             for i, hit in enumerate(usable)

@@ -192,7 +192,11 @@ def _try_login(
             if not location:
                 return False
             redirected = urljoin(action, location)
-            if urlsplit(redirected).hostname != urlsplit(target_url).hostname:
+            redirected_parts = urlsplit(redirected)
+            if (
+                redirected_parts.scheme.lower() != "https"
+                or redirected_parts.hostname != urlsplit(target_url).hostname
+            ):
                 return False
             response, _ = safe_http_get(
                 redirected,

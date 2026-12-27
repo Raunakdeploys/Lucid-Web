@@ -93,12 +93,13 @@ def _sentence_passage(
         return content[:max_chars].strip()
 
     threshold = max(0.08, best * 0.42)
-    selected: set[int] = set()
-    for (index, _), score in zip(candidates, scores):
-        if score >= threshold:
-            selected.add(index)
-        if len(selected) >= 3:
-            break
+    scored = [
+        (score, index)
+        for (index, _), score in zip(candidates, scores)
+        if score >= threshold
+    ]
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    selected = {index for _, index in scored[:3]}
 
     for index in tuple(selected):
         if index > 0 and units[index - 1][0] == units[index][0]:

@@ -78,11 +78,12 @@ class SerperSearchAdapter(AbstractSearchAdapter):
         return [
             SearchResult(
                 url=hit["link"],
-                title=hit["title"],
-                snippet=hit.get("snippet", ""),
+                title=hit.get("title") or "",
+                snippet=hit.get("snippet") or "",
                 rank=i + 1,
             )
-            for i, hit in enumerate(organic)
+            for i, hit in enumerate(organic[:n_results])
+            if isinstance(hit, dict) and hit.get("link")
         ]
 
     @property

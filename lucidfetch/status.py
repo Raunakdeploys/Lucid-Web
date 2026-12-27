@@ -114,8 +114,14 @@ def status_report() -> str:
     else:
         lines.append("  not created yet (first search creates it)")
 
-    ttls = ", ".join(f"{k}={v // 60}m" if v < 3600 else f"{k}={v // 86400}d"
-                     for k, v in TTL_BY_FRESHNESS.items())
+    ttls = ", ".join(
+        f"{k}={v // 60}m"
+        if v < 3600
+        else f"{k}={v // 3600}h"
+        if v < 86400
+        else f"{k}={v // 86400}d"
+        for k, v in TTL_BY_FRESHNESS.items()
+    )
     lines += ["", "configuration (env vars, read at server start):",
               "  LUCIDFETCH_PROVIDER   multi | fallback | ddg | brave | "
               "serper | tavily (default multi)",

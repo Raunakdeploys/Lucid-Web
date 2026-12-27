@@ -296,8 +296,10 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
         if len(encoded) > limit:
             encoded = json.dumps(
                 {
-                    "error": "internal",
-                    "message": "Response exceeds contract size limit",
+                    "error": {
+                        "code": "internal",
+                        "message": "Response exceeds contract size limit",
+                    },
                 }
             ).encode("utf-8")
             status = 500
@@ -340,7 +342,14 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
             else:
                 self._handle_open()
         except (FutureTimeoutError, TimeoutError):
-            self._error(504, "blocked", "Upstream request timed out", OPEN_MAX_BYTES)
+            limit = (
+                OPEN_MAX_BYTES
+                if self.path == "/open"
+                else INSPECT_MAX_BYTES
+                if self.path == "/inspect"
+                else FIND_MAX_BYTES
+            )
+            self._error(504, "blocked", "Upstream request timed out", limit)
         except ContractError as exc:
             status = {
                 "unsupported": 400,

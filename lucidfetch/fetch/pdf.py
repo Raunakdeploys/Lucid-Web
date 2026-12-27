@@ -54,7 +54,7 @@ def extract_pdf_links(raw_html: str, base_url: str = "") -> list[str]:
     urls: list[str] = []
     for match in _PDF_LINK_RE.finditer(raw_html):
         href = match.group(1)
-        if href.startswith("http"):
+        if href.startswith(("http://", "https://")):
             urls.append(href)
         elif base_url:
             urls.append(urljoin(base_url, href))
@@ -88,7 +88,7 @@ def extract_pdf_links_with_playwright(
 
     Args:
         url: The page URL to render.
-        timeout: Milliseconds before the Playwright navigation times out.
+        timeout: Seconds before the Playwright navigation times out.
 
     Returns:
         Deduplicated list of PDF URLs found in the rendered DOM.
@@ -104,15 +104,54 @@ def extract_pdf_links_with_playwright(
         return []
 
     try:
+        validate_public_http_url(url)
+    except ValueError as exc:
+        logger.warning("Blocked unsafe PDF scan URL %s: %s", url, exc)
+        return []
+
+    try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
-            page = browser.new_page()
-            page.goto(url, timeout=timeout * 1000)
-            # wait_until="networkidle" ensures JS-triggered DOM mutations settle
-            # before we scrape - important for lazy-loaded download links
-            page.wait_for_load_state("networkidle", timeout=timeout * 1000)
-            rendered_html = page.content()
-            browser.close()
+            try:
+                page = browser.new_page(
+                    user_agent=BROWSER_HEADERS["User-Agent"],
+                    locale="en-US",
+                )
+
+                def guard_request(route) -> None:
+                    request_url = route.request.url
+                    scheme = request_url.split(":", 1)[0].lower()
+                    if scheme in {"data", "blob", "about"}:
+                        route.continue_()
+                        return
+                    try:
+                        validate_public_http_url(request_url)
+                    except ValueError:
+                        route.abort()
+                        return
+                    route.continue_()
+
+                page.route("**/*", guard_request)
+                resp = page.goto(url, timeout=timeout * 1000)
+                if resp is not None and resp.status >= 400:
+                    logger.debug(
+                        "playwright PDF scan got HTTP %d for %s", resp.status, url
+                    )
+                    return []
+                if resp is not None:
+                    try:
+                        validate_public_http_url(resp.url)
+                    except ValueError as exc:
+                        logger.debug(
+                            "playwright PDF scan redirected to unsafe URL: %s", exc
+                        )
+                        return []
+                # wait_until="networkidle" ensures JS-triggered DOM mutations settle
+                # before we scrape - important for lazy-loaded download links
+                page.wait_for_load_state("networkidle", timeout=timeout * 1000)
+                rendered_html = page.content()
+            finally:
+                browser.close()
 
         return extract_pdf_links(rendered_html, base_url=url)
     except Exception as exc:
@@ -146,7 +185,7 @@ def _is_legible(text: str) -> bool:
 
 def _table_to_markdown(table: list[list[str | None]]) -> str:
     """Render a pdfplumber table (list of rows) as a markdown table."""
-    rows = [[(c or "").strip().replace("\n", " ") for c in row]
+    rows = [[(c or "").strip().replace("\n", " ").replace("|", r"\|") for c in row]
             for row in table if any(c and c.strip() for c in row)]
     if len(rows) < 2:
         return ""

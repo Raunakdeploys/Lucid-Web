@@ -291,6 +291,8 @@ def _compress(query: str, chunks: list[Chunk], scorer: str, policy: str,
     # Score every sentence across all chunks in ONE batch (matters for the
     # bi-encoder: one encode call instead of one per chunk).
     flat = [s for sents in per_chunk for (_, s) in sents]
+    if not flat:
+        return []
     if scorer == "biencoder":
         flat_scores = score_biencoder(query, flat)
         if flat_scores is None:

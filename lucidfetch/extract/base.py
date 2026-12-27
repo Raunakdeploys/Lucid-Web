@@ -134,17 +134,27 @@ def parse_json_response(text: str) -> dict[str, str | None]:
     fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
     if fence_match:
         candidate = fence_match.group(1)
-    else:
-        # Fall back to the first balanced-looking {...} block in the response.
-        brace_match = re.search(r"(\{.*\})", text, re.DOTALL)
-        if not brace_match:
-            raise ValueError(f"No JSON object found in response: {text!r}")
-        candidate = brace_match.group(1)
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON in response: {candidate!r}") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError(f"Expected JSON object in response: {parsed!r}")
+        return parsed
 
-    try:
-        return json.loads(candidate)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"Invalid JSON in response: {candidate!r}") from exc
+    # Fall back to decoding the first JSON object found in the response.
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            parsed, _ = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            start = text.find("{", start + 1)
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+        start = text.find("{", start + 1)
+    raise ValueError(f"No JSON object found in response: {text!r}")
 
 
 class AbstractExtractor(ABC):

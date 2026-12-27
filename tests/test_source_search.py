@@ -126,3 +126,26 @@ def test_source_search_parses_nested_json_results():
     assert results[0].url == "https://fixture.example/records/decision"
     assert results[0].title == "Deciding record"
     assert "deciding sentence" in results[0].snippet
+
+
+def test_source_search_xml_and_boolean_rel_and_nested_container():
+    from lucidfetch.search.source import _json_results, _ResultLinks, _xml_results
+
+    entries = _xml_results(
+        "<rss><channel><item>"
+        "<link>https://fixture.example/a</link>"
+        "<title>Item A</title>"
+        "<description>Important summary</description>"
+        "</item></channel></rss>"
+    )
+    assert entries == [("https://fixture.example/a", "Item A", "Important summary")]
+
+    parser = _ResultLinks()
+    parser.feed('<a rel href="/item">Item link</a>')
+    assert parser.results == [("/item", "Item link")]
+
+    json_entries, _ = _json_results({
+        "url": "https://fixture.example/search?page=1",
+        "results": [{"url": "https://fixture.example/hit", "title": "Hit"}],
+    })
+    assert ("https://fixture.example/hit", "Hit", "") in json_entries

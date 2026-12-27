@@ -118,6 +118,8 @@ class MultiSearchAdapter(AbstractSearchAdapter):
 
         per_engine = [r for r in raw if r]
         if not per_engine:
+            if any(r is not None for r in raw):
+                return []
             raise RuntimeError(
                 f"all {len(active)} search engines failed for {query!r}"
             )

@@ -93,6 +93,7 @@ class SemanticSqliteCache(SqliteCache):
         self._ce_model = None
         self._models_unavailable = False
         self._model_lock = threading.Lock()
+        self._emb_lock = threading.Lock()
         # In-memory mirror of query_embeddings: parallel lists + row matrix.
         self._emb_keys: list[str] | None = None
         self._emb_queries: list[str] = []
@@ -170,18 +171,22 @@ class SemanticSqliteCache(SqliteCache):
 
     def _ensure_matrix(self) -> None:
         """Load the cached-query embedding matrix from sqlite once."""
-        if self._emb_keys is not None:
-            return
+        with self._emb_lock:
+            if self._emb_keys is not None:
+                return
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key, query, vector FROM query_embeddings"
             ).fetchall()
-        self._emb_keys = [r[0] for r in rows]
-        self._emb_queries = [r[1] for r in rows]
-        self._emb_matrix = (
-            np.stack([np.frombuffer(r[2], dtype=np.float32) for r in rows])
-            if rows else None
-        )
+        with self._emb_lock:
+            if self._emb_keys is not None:
+                return
+            self._emb_keys = [r[0] for r in rows]
+            self._emb_queries = [r[1] for r in rows]
+            self._emb_matrix = (
+                np.stack([np.frombuffer(r[2], dtype=np.float32) for r in rows])
+                if rows else None
+            )
 
     def _append_embedding(self, key: str, query: str, vec: np.ndarray) -> None:
         with self._lock:
@@ -191,30 +196,35 @@ class SemanticSqliteCache(SqliteCache):
                 (key, query, vec.tobytes(), time.time()),
             )
             self._conn.commit()
-        if self._emb_keys is None:
-            return  # matrix not loaded yet; sqlite is the source of truth
-        if key in self._emb_keys:
-            i = self._emb_keys.index(key)
-            self._emb_matrix[i] = vec
-            self._emb_queries[i] = query
-        else:
-            self._emb_keys.append(key)
-            self._emb_queries.append(query)
-            self._emb_matrix = (
-                np.vstack([self._emb_matrix, vec])
-                if self._emb_matrix is not None else vec.reshape(1, -1)
-            )
+        with self._emb_lock:
+            if self._emb_keys is None:
+                return  # matrix not loaded yet; sqlite is the source of truth
+            if key in self._emb_keys:
+                i = self._emb_keys.index(key)
+                self._emb_matrix[i] = vec
+                self._emb_queries[i] = query
+            else:
+                self._emb_keys.append(key)
+                self._emb_queries.append(query)
+                self._emb_matrix = (
+                    np.vstack([self._emb_matrix, vec])
+                    if self._emb_matrix is not None else vec.reshape(1, -1)
+                )
 
     def _drop_embedding(self, key: str) -> None:
         """Remove an embedding whose chunks row expired."""
         with self._lock:
             self._conn.execute("DELETE FROM query_embeddings WHERE key = ?", (key,))
             self._conn.commit()
-        if self._emb_keys is not None and key in self._emb_keys:
-            i = self._emb_keys.index(key)
-            self._emb_keys.pop(i)
-            self._emb_queries.pop(i)
-            self._emb_matrix = np.delete(self._emb_matrix, i, axis=0)
+        with self._emb_lock:
+            if self._emb_keys is not None and key in self._emb_keys:
+                i = self._emb_keys.index(key)
+                self._emb_keys.pop(i)
+                self._emb_queries.pop(i)
+                self._emb_matrix = (
+                    np.delete(self._emb_matrix, i, axis=0)
+                    if self._emb_keys else None
+                )
 
     # --- public interface ---
 
@@ -240,18 +250,19 @@ class SemanticSqliteCache(SqliteCache):
         if not self._load_models():
             return None
         self._ensure_matrix()
-        if self._emb_matrix is None or len(self._emb_keys) == 0:
-            return None
-
         vec = self._embed(query)
-        sims = self._emb_matrix @ vec
-        order = np.argsort(-sims)[: self._max_candidates]
-        for i in order:
-            cos = float(sims[i])
+        with self._emb_lock:
+            if self._emb_matrix is None or not self._emb_keys:
+                return None
+            sims = self._emb_matrix @ vec
+            order = np.argsort(-sims)[: self._max_candidates]
+            candidates = [
+                (float(sims[i]), self._emb_keys[i], self._emb_queries[i])
+                for i in order
+            ]
+        for cos, key, cached_query in candidates:
             if cos < self._bi_threshold:
                 break  # candidates are sorted - nothing below clears the gate
-            cached_query = self._emb_queries[i]
-            key = self._emb_keys[i]
             if self._entailment_prob(query, cached_query) < self._ce_threshold:
                 continue
             hit = self._get_query_row(key, hint=freshness)

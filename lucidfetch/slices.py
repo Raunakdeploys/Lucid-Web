@@ -91,31 +91,51 @@ class _DOMTableParser(HTMLParser):
         super().__init__()
         self.tables: list[str] = []
         self._current: list[str] | None = None
-        self._cells: list[str] = []
+        self._row: list[str] = []
+        self._cell: list[str] = []
+        self._in_cell = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
         if tag == "table":
             self._current = []
-        elif tag in {"tr", "th", "td"} and self._current is not None:
-            self._cells = []
+            self._row = []
+            self._cell = []
+            self._in_cell = False
+        elif tag == "tr" and self._current is not None:
+            self._row = []
+        elif tag in {"th", "td"} and self._current is not None:
+            self._cell = []
+            self._in_cell = True
 
     def handle_data(self, data: str) -> None:
-        if self._current is not None:
+        if self._current is not None and self._in_cell:
             value = data.strip()
             if value:
-                self._cells.append(value)
+                self._cell.append(value)
 
     def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
         if tag in {"td", "th"} and self._current is not None:
-            if self._cells:
-                self._current.append(" | ".join(self._cells))
+            if self._in_cell:
+                cell_text = " ".join(self._cell).strip()
+                if cell_text or self._row:
+                    self._row.append(cell_text)
+                self._cell = []
+                self._in_cell = False
         elif tag == "tr" and self._current is not None:
-            self._cells = []
+            if any(self._row):
+                self._current.append(" | ".join(self._row))
+            self._row = []
         elif tag == "table" and self._current is not None:
+            if any(self._row):
+                self._current.append(" | ".join(self._row))
+                self._row = []
             rendered = "\n".join(self._current)
             if rendered:
                 self.tables.append(rendered)
             self._current = None
+            self._in_cell = False
 
 
 def build_slices(url: str, text: str, raw_html: str = "") -> list[Slice]:
@@ -223,6 +243,8 @@ def build_slices(url: str, text: str, raw_html: str = "") -> list[Slice]:
         else:
             if line.strip():
                 current_lines.append(line.rstrip())
+            elif current_lines and current_lines[-1] != "":
+                current_lines.append("")
         line_index += 1
 
     flush_section()
@@ -242,7 +264,7 @@ def build_slices(url: str, text: str, raw_html: str = "") -> list[Slice]:
     chart_markers = [
         match.group(1).strip()
         for match in re.finditer(
-            r"(?im)^\s*(?:chart|graph|figure|plot)\s*[:\-]?\s*(.+)$",
+            r"(?im)^\s*(?:chart|graph|figure|plot)\s*[:\-]\s*(.+)$",
             text,
         )
     ]
@@ -268,7 +290,19 @@ def build_slices(url: str, text: str, raw_html: str = "") -> list[Slice]:
             )
         )
 
-    return slices[:200]
+    if len(slices) <= 200:
+        return slices
+    non_sections = [i for i, s in enumerate(slices) if s.kind != "section"]
+    keep_indices = set(non_sections[:200])
+    remaining = 200 - len(keep_indices)
+    if remaining > 0:
+        for i, s in enumerate(slices):
+            if s.kind == "section":
+                keep_indices.add(i)
+                remaining -= 1
+                if remaining == 0:
+                    break
+    return [s for i, s in enumerate(slices) if i in keep_indices]
 
 
 def has_injection_warning(slices: list[Slice]) -> bool:

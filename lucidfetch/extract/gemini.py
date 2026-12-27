@@ -14,8 +14,11 @@ Requires GOOGLE_API_KEY env var, or pass api_key= to the constructor.
 from __future__ import annotations
 
 import os
+import threading
 
 from lucidfetch.extract.base import AbstractExtractor
+
+_GENAI_LOCK = threading.Lock()
 
 
 class GeminiExtractor(AbstractExtractor):
@@ -51,39 +54,25 @@ class GeminiExtractor(AbstractExtractor):
         self._model_name = model
         self._max_tokens = max_tokens
         self._temperature = temperature
-        self._model = None
-
-    def _get_model(self):
-        if self._model is None:
-            import google.generativeai as genai
-            genai.configure(api_key=self._api_key)
-            self._model = genai.GenerativeModel(
-                model_name=self._model_name,
-                # Gemini does not accept a separate `system` message like
-                # Claude/OpenAI - system instructions are passed in the model
-                # config instead.
-                system_instruction=None,
-            )
-        return self._model
 
     def _call_llm(self, system_prompt: str, user_prompt: str) -> str:
         import google.generativeai as genai
-        genai.configure(api_key=self._api_key)
 
-        # Gemini wants the system prompt as system_instruction on the model,
-        # so we rebuild the model here to carry it. Cheap - just local state.
-        model = genai.GenerativeModel(
-            model_name=self._model_name,
-            system_instruction=system_prompt,
-        )
-
-        response = model.generate_content(
-            user_prompt,
-            generation_config=genai.GenerationConfig(
-                temperature=self._temperature,
-                max_output_tokens=self._max_tokens,
-                # Force JSON output - removes the markdown-wrapped-JSON failure mode.
-                response_mime_type="application/json",
-            ),
-        )
+        # genai.configure mutates module-global state, so serialize configure
+        # and generation when multiple instances/keys run concurrently.
+        with _GENAI_LOCK:
+            genai.configure(api_key=self._api_key)
+            model = genai.GenerativeModel(
+                model_name=self._model_name,
+                system_instruction=system_prompt,
+            )
+            response = model.generate_content(
+                user_prompt,
+                generation_config=genai.GenerationConfig(
+                    temperature=self._temperature,
+                    max_output_tokens=self._max_tokens,
+                    # Force JSON output - removes the markdown-wrapped-JSON failure mode.
+                    response_mime_type="application/json",
+                ),
+            )
         return response.text
