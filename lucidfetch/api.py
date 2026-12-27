@@ -28,8 +28,22 @@ from lucidfetch.contracts import (
     require_string,
 )
 from lucidfetch.passages import select_passage
+from lucidfetch.quality import (
+    authority_score,
+    claim_support_score,
+    compute_trust,
+    duplicate_penalties,
+    evidence_score,
+    extract_best_date,
+    extract_timeline_lines,
+    role_relevance,
+    role_search_query,
+    spam_score,
+    supersession_warnings,
+)
 from lucidfetch.rank.bm25 import BM25Ranker
 from lucidfetch.search.base import SearchResult
+from lucidfetch.search.records import direct_record_candidates, wikipedia_candidates
 from lucidfetch.search.source import SourceSearchAdapter
 from lucidfetch.security import validate_public_http_url
 from lucidfetch.slices import (
@@ -44,76 +58,11 @@ logger = logging.getLogger(__name__)
 
 
 def _authority(url: str) -> float:
-    host = (urlsplit(url).hostname or "").lower()
-    authoritative = (
-        "europa.eu", "ietf.org", "rfc-editor.org", "nist.gov", "w3.org",
-        "who.int", "cdc.gov", "sec.gov", "docs.python.org",
-        "developer.mozilla.org", "learn.microsoft.com",
-    )
-    established = (
-        "github.com", "stackoverflow.com", "cloudflare.com",
-    )
-    if host.endswith(".gov") or host.endswith(".gov.uk") or any(
-        host == suffix or host.endswith("." + suffix)
-        for suffix in authoritative
-    ):
-        return 0.92
-    if host.endswith(".edu") or any(
-        host == suffix or host.endswith("." + suffix)
-        for suffix in established
-    ):
-        return 0.78
-    return 0.55
+    return authority_score(url)
 
 
 def _role_score(url: str, text: str, role: str | None) -> float:
-    if not role:
-        return 0.0
-    host = (urlsplit(url).hostname or "").lower()
-    lowered = text.lower()
-    role_tokens = set(re.findall(r"[a-z0-9]+", role.lower()))
-    stop_words = {"a", "an", "and", "for", "in", "of", "the", "to", "with"}
-    terms = role_tokens - stop_words
-    domains: tuple[str, ...] = ()
-    profiles = (
-        (
-            {"finance", "financial", "accounting", "investor"},
-            (
-                "financial", "revenue", "earnings", "cost", "budget",
-                "balance sheet", "accounting",
-            ),
-            ("sec.gov", "investor.", "finance."),
-        ),
-        (
-            {"security", "secure", "cybersecurity"},
-            (
-                "vulnerability", "cve", "security", "patch", "deadline",
-                "advisory", "exploit", "authentication",
-            ),
-            ("nist.gov", "cve.org", "cloudflare.com", "github.com"),
-        ),
-        (
-            {"engineering", "engineer", "developer", "technical"},
-            (
-                "documentation", "implementation", "api", "benchmarks",
-                "performance", "specification", "source",
-            ),
-            ("developer.", "docs.", "github.com", "mozilla.org"),
-        ),
-    )
-    for triggers, profile_terms, profile_domains in profiles:
-        if role_tokens & triggers:
-            terms.update(profile_terms)
-            domains = profile_domains
-            break
-    term_matches = sum(term in lowered for term in terms)
-    domain_match = any(
-        host.startswith(domain)
-        if domain.endswith(".")
-        else host == domain or host.endswith("." + domain)
-        for domain in domains
-    )
-    return float(min(term_matches, 3) + (3 if domain_match else 0))
+    return role_relevance(url, "", text, role) * 6.0
 
 
 def _warning(code: str, detail: str) -> dict[str, str]:
@@ -121,63 +70,44 @@ def _warning(code: str, detail: str) -> dict[str, str]:
 
 
 def _temporal_warnings(text: str) -> list[dict[str, str]]:
-    lowered = text.lower()
-    if any(marker in lowered for marker in (
-        "superseded",
-        "repealed",
-        "no longer in effect",
-        "no longer in force",
-        "has been suspended",
-        "was suspended",
-        "outdated",
-    )):
-        return [_warning(
-            "outdated",
-            "The source indicates that this information may no longer be current.",
-        )]
-    return []
+    return [_warning(w["code"], w["detail"]) for w in supersession_warnings(text)]
 
 
 def _role_search_query(query: str, role: str | None) -> str | None:
-    if not role:
-        return None
-    role_tokens = set(re.findall(r"[a-z0-9]+", role.lower()))
-    profiles = (
-        (
-            {"finance", "financial", "accounting", "investor", "cfo"},
-            ("pricing", "billing", "cost", "free tier", "minimum charge"),
-        ),
-        (
-            {"security", "secure", "cybersecurity", "ciso", "risk"},
-            ("security", "isolation", "encryption", "patches", "compliance"),
-        ),
-        (
-            {"engineering", "engineer", "developer", "technical", "devops"},
-            ("documentation", "limits", "memory", "CPU", "performance"),
-        ),
-    )
-    additions: tuple[str, ...] = ()
-    for triggers, terms in profiles:
-        if role_tokens & triggers:
-            additions = terms
-            break
-    if not additions:
-        additions = tuple(
-            token for token in re.findall(r"[a-z0-9]+", role.lower())
-            if len(token) > 2
-        )
-    return " ".join(dict.fromkeys((query, *additions)))
+    return role_search_query(query, role)
 
 
-def _why(chunk_text: str, role: str | None, query: str) -> str:
+def _why(
+    chunk_text: str,
+    role: str | None,
+    query: str,
+    *,
+    supported: bool = True,
+    spam: float = 0.0,
+    evidence: float = 0.0,
+    dup: bool = False,
+    has_injection: bool = False,
+    login_wall: bool = False,
+) -> str:
     text = " ".join(chunk_text.split())
-    role_prefix = (
-        f"{role.title()}-relevant evidence: "
-        if role
-        else "Relevant evidence: "
-    )
-    candidate = role_prefix + text
-    return candidate[:300]
+    notes: list[str] = []
+    if not supported:
+        notes.append("No direct sentence matched")
+    if login_wall:
+        notes.append("login wall detected")
+    if has_injection:
+        notes.append("hidden instruction removed")
+    if dup:
+        notes.append("near-duplicate copy")
+    if spam >= 0.35:
+        notes.append("affiliate/listicle signals")
+    elif evidence >= 0.40:
+        notes.append("first-hand measurements")
+
+    prefix = f"{role.title()}-relevant evidence: " if role else "Relevant evidence: "
+    if notes:
+        prefix = f"[{'; '.join(notes)}] "
+    return (prefix + text)[:300]
 
 
 def _date_hint(text: str) -> str | None:
@@ -213,6 +143,11 @@ def _rank_slices(slices: list[Any], query: str) -> list[Any]:
         )
         if query.lower() in f"{item.title} {item.content}".lower():
             score += 3
+        score += 4.0 * claim_support_score(query, item.title, item.content)
+        if item.kind == "table" and any(
+            term in item.content.lower() for term in terms
+        ):
+            score += 1.0
         scored.append((score, index, item))
     scored.sort(key=lambda entry: (-entry[0], entry[1]))
     return [item for _, _, item in scored]
@@ -491,54 +426,138 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 raise ContractError("blocked", "Source search failed") from None
             raise
 
-        best_by_url: dict[str, tuple[float, Any]] = {}
+        # Collect unique best chunk per URL, preserving pipeline rank order.
+        grouped: list[tuple[int, str, Any]] = []
+        seen_urls: set[str] = set()
         chunk_count = max(1, len(result.chunks))
         for rank, chunk in enumerate(result.chunks):
             url = chunk.url
             if (
                 len(url) > 2_048
                 or not url.startswith(("http://", "https://"))
-                or url in best_by_url
+                or url in seen_urls
             ):
                 continue
             try:
                 validate_public_http_url(url)
             except ValueError:
                 continue
+            seen_urls.add(url)
+            grouped.append((rank, url, chunk))
 
-            relevance = (chunk_count - rank) / chunk_count
-            authority = _authority(url)
-            role_match = min(_role_score(url, chunk.text, role), 6.0) / 6.0
-            score = 0.80 * relevance + 0.15 * authority + 0.05 * role_match
-            best_by_url[url] = (score, chunk)
+        # Merge zero-key direct-record hits (RFC/PEP) and Wikipedia when
+        # running open-web without a caller-provided source endpoint.
+        if source_url is None and account is None:
+            extra_hits = list(direct_record_candidates(query))
+            if hasattr(self.server.pipeline, "fetch_document"):
+                extra_hits.extend(wikipedia_candidates(query, limit=2, timeout=3))
+            for idx, hit in enumerate(extra_hits):
+                if hit.url in seen_urls:
+                    continue
+                try:
+                    validate_public_http_url(hit.url)
+                except ValueError:
+                    continue
+                seen_urls.add(hit.url)
+                grouped.append((
+                    chunk_count + idx,
+                    hit.url,
+                    type(
+                        "_ExtraChunk",
+                        (),
+                        {
+                            "url": hit.url,
+                            "title": hit.title,
+                            "text": hit.snippet,
+                        },
+                    )(),
+                ))
 
-        candidates = sorted(
-            best_by_url.values(),
-            key=lambda candidate: candidate[0],
-            reverse=True,
+        dup_pens = duplicate_penalties([c.text for _, _, c in grouped])
+        query_terms = {
+            t for t in re.findall(r"[a-z0-9]+", query.lower())
+            if len(t) > 2
+        }
+        total_items = max(1, len(grouped))
+        scored_candidates: list[tuple[float, dict[str, Any]]] = []
+        cutoff = (
+            (datetime.now(timezone.utc).date() - timedelta(days=freshness_days)).isoformat()
+            if freshness_days is not None
+            else None
         )
-        if freshness_days is not None:
-            cutoff = (
-                datetime.now(timezone.utc).date()
-                - timedelta(days=freshness_days)
-            ).isoformat()
-            fresh_candidates = []
-            for candidate in candidates:
-                date = _date_hint(candidate[1].text)
-                if date is None or date >= cutoff:
-                    fresh_candidates.append(candidate)
-            candidates = fresh_candidates
-        results: list[dict[str, Any]] = []
-        for _, chunk in candidates[:10]:
-            url = chunk.url
-            results.append({
-                "url": url,
-                "title": (chunk.title or urlsplit(url).hostname or url)[:500],
-                "date": _date_hint(chunk.text),
-                "trust": round(_authority(url), 2),
-                "why": _why(chunk.text, role, query),
-            })
-        return {"results": results}
+
+        for (rank, url, chunk), dup_pen in zip(grouped, dup_pens):
+            title = (chunk.title or urlsplit(url).hostname or url)[:500]
+            date = extract_best_date(url=url, text=chunk.text)
+            if cutoff is not None and date is not None and date < cutoff:
+                continue
+
+            relevance = max(0.0, (total_items - rank) / total_items)
+            text_words = set(re.findall(r"[a-z0-9]+", f"{title} {chunk.text}".lower()))
+            lexical = len(query_terms & text_words) / max(1, len(query_terms))
+            authority = authority_score(url)
+            role_match = role_relevance(url, title, chunk.text, role)
+            ev = evidence_score(chunk.text)
+            sp = spam_score(url, title, chunk.text)
+            claim = claim_support_score(query, title, chunk.text)
+            outdated = bool(supersession_warnings(chunk.text))
+
+            if role:
+                score = (
+                    0.40 * role_match
+                    + 0.35 * relevance
+                    + 0.12 * authority
+                    + 0.08 * ev
+                    + 0.05 * claim
+                    - 0.25 * sp
+                    - dup_pen
+                )
+            else:
+                score = (
+                    0.58 * relevance
+                    + 0.14 * authority
+                    + 0.12 * ev
+                    + 0.10 * claim
+                    + 0.06 * lexical
+                    - 0.30 * sp
+                    - dup_pen
+                )
+            if outdated:
+                score -= 0.08
+
+            trust = compute_trust(
+                url,
+                title,
+                chunk.text,
+                relevance=max(relevance, lexical),
+                spam=sp,
+                evidence=ev,
+                dup_penalty=dup_pen,
+                outdated=outdated,
+            )
+            supported = lexical > 0 or claim > 0
+            why_text = _why(
+                chunk.text,
+                role,
+                query,
+                supported=supported,
+                spam=sp,
+                evidence=ev,
+                dup=dup_pen >= 0.25,
+            )
+            scored_candidates.append((
+                score,
+                {
+                    "url": url,
+                    "title": title,
+                    "date": date,
+                    "trust": trust,
+                    "why": why_text,
+                },
+            ))
+
+        scored_candidates.sort(key=lambda entry: entry[0], reverse=True)
+        return {"results": [entry for _, entry in scored_candidates[:10]]}
 
     def _rank_search_results(
         self,
@@ -647,21 +666,41 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
             validate_public_http_url(url)
         except ValueError as exc:
             raise ContractError("blocked", str(exc)) from exc
-        if account is None:
+
+        doc = None
+        if hasattr(self.server.pipeline, "fetch_document"):
+            doc = self.server.pipeline.fetch_document(
+                url,
+                use_cache=True,
+                account=account,
+            )
+            text = doc.text if doc is not None else None
+            raw_html = doc.raw_html if doc is not None else ""
+        elif account is None:
             text = self.server.pipeline.fetch_page(url, use_cache=True)
+            raw_html = ""
         else:
             text = self.server.pipeline.fetch_page(
                 url,
                 use_cache=True,
                 account=account,
             )
+            raw_html = ""
+
+        warnings: list[dict[str, str]] = []
+        if doc is not None:
+            warnings.extend(_warning(w["code"], w["detail"]) for w in doc.warnings)
+
         if not text:
             lowered = url.lower()
-            warnings = [_warning(
-                "not_found",
-                "The requested page returned no extractable text.",
-            )]
-            if "login" in lowered or "signin" in lowered:
+            if not any(w["code"] in {"login_required", "not_found"} for w in warnings):
+                warnings.append(_warning(
+                    "not_found",
+                    "The requested page returned no extractable text.",
+                ))
+            if ("login" in lowered or "signin" in lowered) and not any(
+                w["code"] == "login_required" for w in warnings
+            ):
                 warnings.append(_warning(
                     "login_required",
                     "The URL appears to point to a login page.",
@@ -671,8 +710,12 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 None,
             )
 
-        slices = build_slices(url, text)
-        injection_detected = has_injection_warning(slices)
+        slices = build_slices(url, text, raw_html=raw_html)
+        injection_detected = has_injection_warning(slices) or (
+            doc is not None and doc.has_injection
+        )
+        doc_date = doc.date if doc is not None else extract_best_date(url=url, text=text)
+        timeline = extract_timeline_lines(text)
         slices = _rank_slices(slices, query)[:200]
         account_scope = secrets.token_hex(8) if account is not None else ""
         for index, item in enumerate(slices, start=1):
@@ -682,6 +725,8 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 item.kind,
                 item.content,
             )
+            if item.date is None and doc_date is not None:
+                item.date = doc_date
             item.tokens = token_count(item.content)
             item.slice_id = make_slice_id(
                 url,
@@ -690,22 +735,28 @@ class LucidHTTPHandler(BaseHTTPRequestHandler):
                 index,
             )
 
-        warnings: list[dict[str, str]] = []
-        if injection_detected:
+        if injection_detected and not any(w["code"] == "injection" for w in warnings):
             warnings.append(_warning(
                 "injection",
-                "Potential prompt-injection content was detected in the source.",
+                "Potential prompt-injection content was detected and neutralized.",
             ))
-        if "login" in text.lower() and "password" in text.lower():
+        if (
+            "login" in text.lower()
+            and "password" in text.lower()
+            and not any(w["code"] == "login_required" for w in warnings)
+        ):
             warnings.append(_warning(
                 "login_required",
                 "The page appears to request authentication.",
             ))
-        warnings.extend(
-            warning
-            for warning in _temporal_warnings(text)
-            if warning not in warnings
-        )
+        for warning in _temporal_warnings(text):
+            if warning not in warnings:
+                warnings.append(warning)
+        if timeline and not any(w["code"] == "outdated" for w in warnings):
+            warnings.append(_warning(
+                "other",
+                "Dated changes found: " + " | ".join(timeline[:2]),
+            ))
 
         outline = [item.outline() for item in slices]
         response = {

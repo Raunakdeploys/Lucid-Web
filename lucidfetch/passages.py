@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from lucidfetch.compress import score_lexical, split_sentences, starts_anaphoric
+from lucidfetch.quality import claim_support_score
 
 _SEPARATOR = re.compile(r"^\s*\|?[\s:|-]+\|?\s*$")
 
@@ -88,14 +89,18 @@ def _sentence_passage(
         if "|" not in sentence
     ]
     scores = score_lexical(query, [sentence for _, sentence in candidates])
-    best = max(scores, default=0.0)
+    boosted_scores = [
+        base + 0.35 * claim_support_score(query, "", sentence)
+        for (_, sentence), base in zip(candidates, scores)
+    ]
+    best = max(boosted_scores, default=0.0)
     if best <= 0:
         return content[:max_chars].strip()
 
     threshold = max(0.08, best * 0.42)
     scored = [
         (score, index)
-        for (index, _), score in zip(candidates, scores)
+        for (index, _), score in zip(candidates, boosted_scores)
         if score >= threshold
     ]
     scored.sort(key=lambda item: (-item[0], item[1]))

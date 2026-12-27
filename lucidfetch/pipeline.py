@@ -140,6 +140,33 @@ class Pipeline:
         self.bump_stats(lucid_fetch_url_fetches=1)
         return text
 
+    def fetch_document(
+        self,
+        url: str,
+        use_cache: bool = True,
+        account: dict[str, str] | None = None,
+    ):
+        """Fetch an HTML page with sanitized HTML, dates, and blocker warnings.
+
+        PDF URLs fall back cleanly to fetch_page() and return a minimal
+        FetchedDocument so callers can consume one uniform shape.
+        """
+        from lucidfetch.fetch.html import FetchedDocument, HTMLFetcher
+
+        if url.lower().split("#", 1)[0].split("?", 1)[0].endswith(".pdf"):
+            text = self.fetch_page(url, use_cache=use_cache, account=account)
+            if not text:
+                return None
+            return FetchedDocument(url=url, final_url=url, text=text)
+
+        doc = HTMLFetcher().fetch_document(url, account=account)
+        if doc is None:
+            return None
+        if doc.text and self._cache is not None and account is None:
+            self._cache.set_page(url, doc.text)
+        self.bump_stats(lucid_fetch_url_fetches=1)
+        return doc
+
     def store_chunks(self, query: str, chunks: list[Chunk],
                      freshness: str | None = None) -> None:
         """Write chunks into the query cache under this pipeline's key.
